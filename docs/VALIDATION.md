@@ -1,15 +1,32 @@
 # Validation checklist
 
-- [ ] Debug APK builds on GitHub Actions.
+## Automated CI
+
+- [ ] Debug APK builds on GitHub Actions with the pinned Node mobile runtime.
+- [ ] Kotlin unit tests pass for Turkish exact-answer matching and first-winner-only behavior.
+- [ ] Native C++ JNI bridge compiles for arm64-v8a, armeabi-v7a and x86_64.
+- [ ] Debug APK artifact is uploaded.
+
+## Android app behavior
+
 - [ ] Home, settings, question bank and stage open without TikTok.
-- [ ] Timer starts, pauses/stops and resets reliably.
-- [ ] Answer reveal and winner presentation work.
-- [ ] Settings survive app restart.
-- [ ] Question bank CRUD and CSV import/export are implemented and tested.
-- [ ] TikTok connection can fail without blocking competition.
-- [ ] Username-only public LIVE connection tested on a real public LIVE.
-- [ ] Correct-answer normalization handles Turkish characters and punctuation.
-- [ ] Android 8+ lifecycle, network loss, rotation/foreground behavior tested.
-- [ ] Embedded runtime tested on arm64-v8a and supported ABI devices.
-- [ ] AGPL-3.0 obligations reviewed before commercial distribution.
+- [ ] Timer starts, stops and resets reliably.
+- [ ] Answer reveal and winner presentation work manually and through LIVE events.
+- [ ] Settings and question bank survive app restart.
+- [ ] Connection failure does not block the offline competition.
+- [ ] Embedded Node runtime starts with app-private HOME/TMPDIR paths.
+- [ ] Local event bridge rejects requests without its per-process bearer token.
+
+## Real-device LIVE acceptance (not yet certified)
+
+- [ ] Install on a physical arm64 Android device.
+- [ ] Connect to a public TikTok LIVE by broadcaster username without login cookies.
+- [ ] Receive live comments in the app.
+- [ ] First exact correct answer reveals the answer and displays the correct username.
+- [ ] Later correct comments do not replace the winner.
+- [ ] Next question resets winner selection.
+- [ ] Disconnect, reconnect, screen-off, foreground/background and network-loss cases behave safely.
+- [ ] Measure APK size, memory and battery use during a sustained LIVE.
+
+- [ ] Review the pinned connector and all transitive dependency licenses before commercial distribution.
 - [ ] Release signing verified with the user's existing key if in-place upgrade is required.
