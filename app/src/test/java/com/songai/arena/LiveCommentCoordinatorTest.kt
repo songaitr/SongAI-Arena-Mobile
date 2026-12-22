@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 
 class LiveCommentCoordinatorTest {
     @Test
@@ -44,6 +46,28 @@ class LiveCommentCoordinatorTest {
         coordinator.startQuestion(" ")
         assertFalse(coordinator.onComment(LiveCommentEvent("user", "Bursa")))
         assertTrue(winners.isEmpty())
+    }
+
+    @Test
+    fun concurrentCorrectCommentsStillEmitOnlyOneWinner() {
+        val emitted = AtomicInteger(0)
+        val coordinator = LiveCommentCoordinator { emitted.incrementAndGet() }
+        coordinator.startQuestion("İzmir")
+        val ready = CountDownLatch(20)
+        val start = CountDownLatch(1)
+        val workers = (1..20).map { index ->
+            Thread {
+                ready.countDown()
+                start.await()
+                coordinator.onComment(LiveCommentEvent("user$index", "İzmir"))
+            }
+        }
+        workers.forEach { it.start() }
+        ready.await()
+        start.countDown()
+        workers.forEach { it.join() }
+
+        assertEquals(1, emitted.get())
     }
 
     @Test
