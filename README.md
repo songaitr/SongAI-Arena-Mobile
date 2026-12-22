@@ -2,28 +2,34 @@
 
 Android-first rebuild of SongAI Arena. The legacy `songaitr/Songaitv` repository is a read-only reference and is never modified by this project.
 
-## Current implementation status
+## Current implementation
 
-This repository is being rebuilt in stages:
-- Native Android application shell and offline-first competition flow.
-- Question bank and local settings persistence.
-- Optional TikTok LIVE comment adapter, isolated from the competition engine.
-- Embedded Node.js runtime evaluation for the existing `tiktok-live-connector` bridge.
+- Android home, stage, question bank, settings, timer and answer reveal.
+- Offline-first competition flow; TikTok connectivity is optional.
+- Turkish-aware exact-answer judging. The first valid correct comment wins once per question.
+- Embedded Node.js 24 mobile runtime and an in-app TikTok LIVE connector bridge. The APK does not require Termux or a separately operated server.
+- The stage consumes LIVE comments and automatically reveals the correct answer and winner when the first exact match arrives.
 
-**TikTok connection is optional.** The arena, question bank, timer and stage must remain usable when TikTok is disconnected or unavailable.
+## TikTok LIVE connection
+
+1. Open **Ayarlar** and enter the broadcaster's public TikTok username (without the @ is also accepted).
+2. Save settings and select **TIKTOK LIVE'A BAĞLAN**.
+3. Open a question on the stage and press **BAŞLAT**. The first exact correct comment wins.
+4. The stage reveals the answer and displays the winning TikTok username. Start the next round to reset the judge.
+
+The connector reads public LIVE events through TikTok's internal Webcast interface. It is unofficial/reverse-engineered, so TikTok protocol changes, account/region restrictions, network conditions or the sign provider can interrupt service. It does not need the broadcaster's TikTok password or session cookie.
 
 ## Build
 
-GitHub Actions builds a debug APK on pushes and pull requests. A release build requires signing secrets; never commit a keystore.
+GitHub Actions downloads and verifies the pinned Node.js mobile lite archive, installs the pinned connector package, runs Kotlin unit tests, compiles the native Android bridge and uploads a debug APK. The embedded runtime is currently a prerelease build; real-device testing is still required before a production release.
 
 ## Important engineering constraints
 
 - Keep the legacy repository untouched.
-- Never commit `songai-release.jks`, cookies, TikTok credentials or signing material.
-- Username-only public LIVE access is not guaranteed by TikTok; verify against a real LIVE session.
-- The current maintained public `nodejs-mobile` release line is Node 18.20.4, while the existing bridge dependency requires Node 20+. Newer Node 24 mobile builds found during research are prerelease builds and must pass device/ABI/lifecycle tests before production use.
-- `tiktok-live-connector` is AGPL-3.0; resolve distribution/compliance obligations before commercial release.
+- Never commit TikTok cookies, passwords, API secrets or signing material.
+- Do not claim the LIVE integration is production-ready until a real public LIVE test confirms connect, comment receipt, first-winner display, disconnect and reconnect.
+- Review the exact package and transitive dependency licenses before commercial distribution. The pinned connector package metadata declares MIT; the Node.js mobile runtime is MIT.
 
 ## Architecture
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/VALIDATION.md](docs/VALIDATION.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ADR-001-TIKTOK-ANDROID-INGESTION.md](docs/ADR-001-TIKTOK-ANDROID-INGESTION.md) and [docs/VALIDATION.md](docs/VALIDATION.md).
