@@ -44,11 +44,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+      - name: Run unit tests (retry transient repository failures)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --no-configuration-cache testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Test dependency resolution failed; retrying in $((attempt * 20)) seconds..."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace assembleDebug
+        run: gradle --no-daemon --no-configuration-cache --stacktrace assembleDebug
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
