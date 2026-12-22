@@ -9,6 +9,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -44,6 +46,7 @@ class TikTokLiveClient(
                 startEventStream()
                 val result = request("/connect", "POST", JSONObject().put("username", clean).toString())
                 if (!result.optBoolean("ok")) throw IllegalStateException(result.optString("error", "Bağlantı kurulamadı"))
+                postStatus("@$clean TikTok LIVE bağlantısı kuruldu")
             } catch (error: Exception) {
                 postStatus("TikTok bağlantı hatası: ${error.message ?: "bilinmeyen hata"}")
             }
@@ -98,15 +101,19 @@ class TikTokLiveClient(
 
     private fun startEventStream() {
         eventThread?.takeIf { it.isAlive }?.join(1000)
-        if (eventThread?.isAlive == true) return
+        if (eventThread?.isAlive == true) throw IllegalStateException("Önceki yorum akışı kapanmadı")
+        val ready = CountDownLatch(1)
         eventThread = thread(name = "songai-live-events") {
+            var connection: HttpURLConnection? = null
             try {
-                val connection = (URL("http://127.0.0.1:$PORT/events").openConnection() as HttpURLConnection).apply {
+                connection = (URL("http://127.0.0.1:$PORT/events").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 0
                     setRequestProperty("Authorization", "Bearer $token")
                 }
+                if (connection.responseCode != 200) throw IllegalStateException("Yorum akışı HTTP ${connection.responseCode}")
                 eventConnection = connection
+                ready.countDown()
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (!closed.get()) {
                         val line = reader.readLine() ?: break
@@ -114,11 +121,15 @@ class TikTokLiveClient(
                     }
                 }
             } catch (error: Exception) {
+                ready.countDown()
                 if (!closed.get()) postStatus("LIVE yorum akışı kesildi: ${error.message}")
             } finally {
-                eventConnection?.disconnect()
+                connection?.disconnect()
                 eventConnection = null
             }
+        }
+        if (!ready.await(10, TimeUnit.SECONDS) || eventConnection == null) {
+            throw IllegalStateException("LIVE yorum akışı başlatılamadı")
         }
     }
 
