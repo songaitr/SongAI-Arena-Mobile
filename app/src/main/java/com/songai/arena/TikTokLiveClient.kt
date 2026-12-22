@@ -25,6 +25,7 @@ class TikTokLiveClient(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val token = NodeRuntime.bridgeToken
     private val closed = AtomicBoolean(false)
+    private val connectInProgress = AtomicBoolean(false)
     @Volatile private var eventConnection: HttpURLConnection? = null
     @Volatile private var eventThread: Thread? = null
 
@@ -34,17 +35,28 @@ class TikTokLiveClient(
             postStatus("TikTok kullanıcı adı girilmedi")
             return
         }
+        if (!connectInProgress.compareAndSet(false, true)) {
+            postStatus("TikTok bağlantısı zaten kuruluyor")
+            return
+        }
         closed.set(false)
         thread(name = "songai-live-connect") {
             try {
                 ensureRuntime()
                 waitForBridge()
                 startEventStream()
+                if (closed.get()) throw IllegalStateException("Bağlantı iptal edildi")
                 val result = request("/connect", "POST", JSONObject().put("username", clean).toString())
                 if (!result.optBoolean("ok")) throw IllegalStateException(result.optString("error", "Bağlantı kurulamadı"))
+                if (closed.get()) {
+                    try { request("/disconnect", "POST", "{}") } catch (_: Exception) { }
+                    throw IllegalStateException("Bağlantı iptal edildi")
+                }
                 postStatus("@$clean TikTok LIVE bağlantısı kuruldu")
             } catch (error: Exception) {
                 postStatus("TikTok bağlantı hatası: ${error.message ?: "bilinmeyen hata"}")
+            } finally {
+                connectInProgress.set(false)
             }
         }
     }
