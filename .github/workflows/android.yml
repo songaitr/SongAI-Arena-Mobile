@@ -23,7 +23,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK packages
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: app/src/main/assets/nodejs-project/package.json
+
+      - name: Install Android SDK, NDK and CMake
         shell: bash
         run: |
           set -euo pipefail
@@ -37,7 +44,38 @@ jobs:
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             "platform-tools" \
             "platforms;android-35" \
-            "build-tools;35.0.0"
+            "build-tools;35.0.0" \
+            "ndk;27.3.13750724" \
+            "cmake;3.22.1"
+
+      - name: Download and verify embedded Node.js 24 Android runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/nodejs-mobile-android-lite.zip"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-lite-24.22.1-0.zip" \
+            --output "$ARCHIVE"
+          echo "87ac319660b9dbff1c3a878d5dec2e15560a42f04d7660c8ddaf87c24627ac82  $ARCHIVE" | sha256sum --check
+          EXTRACT="$RUNNER_TEMP/node-mobile"
+          mkdir -p "$EXTRACT" app/libnode
+          unzip -q "$ARCHIVE" -d "$EXTRACT"
+          HEADER="$(find "$EXTRACT" -path '*/include/node/node.h' -print -quit)"
+          if [ -z "$HEADER" ]; then
+            echo "Node.js mobile headers were not found in the verified archive."
+            exit 1
+          fi
+          NODE_ROOT="$(dirname "$(dirname "$(dirname "$HEADER")")")"
+          test -f "$NODE_ROOT/bin/arm64-v8a/libnode.so"
+          cp -R "$NODE_ROOT/bin" app/libnode/
+          cp -R "$NODE_ROOT/include" app/libnode/
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "app/libnode/bin/$abi/libnode.so"
+          done
+
+      - name: Install pinned TikTok LIVE connector
+        working-directory: app/src/main/assets/nodejs-project
+        run: npm install --omit=dev --no-audit --no-fund
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -59,7 +97,7 @@ jobs:
           done
           exit 1
 
-      - name: Build debug APK
+      - name: Build debug APK with embedded TikTok LIVE runtime
         run: gradle --no-daemon --no-configuration-cache --stacktrace assembleDebug
 
       - name: Upload debug APK
