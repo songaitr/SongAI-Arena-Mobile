@@ -26,9 +26,7 @@ class TikTokLiveClient(
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val token = UUID.randomUUID().toString()
-    private val runtimeStarted = AtomicBoolean(false)
-    @Volatile private var runtimeFailure: String? = null
+    private val token = NodeRuntime.bridgeToken
     private val closed = AtomicBoolean(false)
     @Volatile private var eventConnection: HttpURLConnection? = null
     @Volatile private var eventThread: Thread? = null
@@ -66,45 +64,14 @@ class TikTokLiveClient(
     }
 
     private fun ensureRuntime() {
-        if (!runtimeStarted.compareAndSet(false, true)) {
-            runtimeFailure?.let { throw IllegalStateException(it) }
-            return
-        }
-        try {
-            val nodeDir = File(appContext.filesDir, "nodejs-project")
-            val versionCode = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionCode
-            val runtimePrefs = appContext.getSharedPreferences("songai_node_runtime", Context.MODE_PRIVATE)
-            if (runtimePrefs.getInt("assets_version", -1) != versionCode || !File(nodeDir, "main.mjs").exists()) {
-                if (nodeDir.exists()) nodeDir.deleteRecursively()
-                copyAssetFolder(appContext.assets, "nodejs-project", nodeDir)
-                runtimePrefs.edit().putInt("assets_version", versionCode).apply()
-            }
-            val cache = appContext.cacheDir
-            val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, token)
-            thread(name = "songai-node-runtime") {
-                try {
-                    val exitCode = NodeRuntime.start(args, appContext.filesDir.absolutePath, cache.absolutePath, nodeDir.absolutePath)
-                    val message = "Yerleşik LIVE motoru durdu (kod: $exitCode). Uygulamayı yeniden başlatın."
-                    runtimeFailure = message
-                    if (!closed.get()) postStatus(message)
-                } catch (error: Throwable) {
-                    val message = "Yerleşik LIVE motoru başlatılamadı: ${error.message}. Uygulamayı yeniden başlatın."
-                    runtimeFailure = message
-                    postStatus(message)
-                }
-            }
-        } catch (error: Throwable) {
-            val message = "Yerleşik LIVE motoru hazırlanamadı: ${error.message}"
-            runtimeFailure = message
-            throw error
-        }
+        NodeRuntime.ensureStarted(appContext)
     }
 
     private fun waitForBridge() {
         var lastError: Exception? = null
         repeat(40) {
             if (closed.get()) throw IllegalStateException("Bağlantı iptal edildi")
-            runtimeFailure?.let { throw IllegalStateException(it) }
+            NodeRuntime.failureMessage()?.let { throw IllegalStateException(it) }
             try {
                 val response = request("/health", "GET")
                 if (response.optBoolean("ok")) return
