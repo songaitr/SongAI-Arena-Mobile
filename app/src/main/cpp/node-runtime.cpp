@@ -20,7 +20,7 @@ Java_com_songai_arena_NodeRuntime_start(
 
     setenv("HOME", homePath, 1);
     setenv("TMPDIR", tempPath, 1);
-    setenv("NODE_OPTIONS", "--max-old-space-size-percentage=20", 1);
+    setenv("NODE_OPTIONS", "--max-old-space-size=256", 1);
     chdir(workPath);
 
     env->ReleaseStringUTFChars(home, homePath);
