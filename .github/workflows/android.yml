@@ -22,7 +22,7 @@ jobs:
       - name: Orijinal sahne ve ses dosyalarini getir
         run: |
           mkdir -p app/src/main/res/drawable-nodpi app/src/main/res/raw
-          BASE="https://raw.githubusercontent.com/songaitr/Songaitv/main/app/src/main/res"
+          BASE="https://raw.githubusercontent.com/songaitr/Songaitv/d6e9381afd48b02effb05b477b1daa56da20cf6a/app/src/main/res"
           curl -fsSL "$BASE/drawable-nodpi/arena_stage.webp" -o app/src/main/res/drawable-nodpi/arena_stage.webp
           curl -fsSL "$BASE/raw/arena_correct.wav" -o app/src/main/res/raw/arena_correct.wav
           curl -fsSL "$BASE/raw/arena_start.wav" -o app/src/main/res/raw/arena_start.wav
