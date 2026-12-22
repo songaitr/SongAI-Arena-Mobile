@@ -40,12 +40,12 @@ object NodeRuntime {
         val appContext = context.applicationContext
         try {
             val nodeDir = File(appContext.filesDir, "nodejs-project")
-            val versionCode = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionCode
+            val lastUpdateTime = appContext.packageManager.getPackageInfo(appContext.packageName, 0).lastUpdateTime
             val runtimePrefs = appContext.getSharedPreferences("songai_node_runtime", Context.MODE_PRIVATE)
-            if (runtimePrefs.getInt("assets_version", -1) != versionCode || !File(nodeDir, "main.mjs").exists()) {
+            if (runtimePrefs.getLong("assets_last_update_time", 0L) != lastUpdateTime || !File(nodeDir, "main.mjs").exists()) {
                 if (nodeDir.exists()) nodeDir.deleteRecursively()
                 copyAssetFolder(appContext.assets, "nodejs-project", nodeDir)
-                runtimePrefs.edit().putInt("assets_version", versionCode).apply()
+                runtimePrefs.edit().putLong("assets_last_update_time", lastUpdateTime).apply()
             }
             bridgePort = 38177 + ((appContext.packageName.hashCode() and 0x7fffffff) % 20000)
             loadNativeLibraries()
