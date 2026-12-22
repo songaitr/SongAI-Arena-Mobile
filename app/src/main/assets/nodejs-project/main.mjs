@@ -98,6 +98,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && req.url === '/connect') {
+    let candidate = null;
     try {
       const body = await readBody(req);
       const username = String(body.username || '').trim().replace(/^@/, '');
@@ -111,6 +112,7 @@ const server = http.createServer(async (req, res) => {
         processInitialData: false,
         fetchRoomInfoOnConnect: true
       });
+      candidate = current;
       connection = current;
 
       current.on(WebcastEvent.CHAT, (event) => {
@@ -136,10 +138,20 @@ const server = http.createServer(async (req, res) => {
 
       publish({ type: 'status', state: 'connecting', message: `@${username} yayınına bağlanılıyor` });
       const state = await current.connect();
+      if (connection !== current) {
+        try { await current.disconnect(); } catch {}
+        return sendJson(res, 409, { ok: false, error: 'Bağlantı isteği iptal edildi' });
+      }
       publish({ type: 'status', state: 'connected', message: `@${username} LIVE bağlantısı kuruldu`, roomId: state.roomId });
       return sendJson(res, 200, { ok: true, roomId: state.roomId });
     } catch (error) {
-      connection = null;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      reconnectAttempts = 0;
+      if (candidate) {
+        try { await candidate.disconnect(); } catch {}
+      }
+      if (connection === candidate) connection = null;
       const message = String(error?.message || error);
       publish({ type: 'status', state: 'error', message });
       return sendJson(res, 502, { ok: false, error: message });
