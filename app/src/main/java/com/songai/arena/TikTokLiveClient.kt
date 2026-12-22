@@ -3,12 +3,10 @@ package com.songai.arena
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.content.res.AssetManager
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
