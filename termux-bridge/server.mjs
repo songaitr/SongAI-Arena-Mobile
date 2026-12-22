@@ -32,6 +32,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === "POST" && req.url === "/shutdown") {
+    res.writeHead(200);
+    res.end(JSON.stringify({ ok: true, message: "SongAI bridge shutting down" }));
+    setTimeout(shutdown, 150);
+    return;
+  }
+
   if (req.method === "POST" && req.url === "/answer") {
     let body = "";
     req.on("data", chunk => {
