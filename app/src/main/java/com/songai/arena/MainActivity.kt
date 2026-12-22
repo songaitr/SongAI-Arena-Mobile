@@ -118,14 +118,42 @@ private fun SongAiArenaApp(context: Context) {
     var running by remember { mutableStateOf(false) }
     var winner by remember { mutableStateOf("") }
     var manualWinner by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("TikTok bağlantısı henüz etkin değil") }
+    var status by remember { mutableStateOf("TikTok LIVE bağlantısı kapalı") }
+    var liveCommentCount by remember { mutableIntStateOf(0) }
+    val coordinator = remember {
+        LiveCommentCoordinator { selected ->
+            winner = selected.username
+            reveal = true
+            running = false
+            status = "🏆 @${selected.username} ilk doğru cevabı verdi"
+        }
+    }
+    val liveClient = remember {
+        TikTokLiveClient(
+            context = context,
+            onStatus = { status = it },
+            onComment = { event ->
+                liveCommentCount++
+                coordinator.onComment(event)
+            }
+        )
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            coordinator.stopQuestion()
+            liveClient.disconnect()
+        }
+    }
 
     LaunchedEffect(running) {
         while (running && remaining > 0) {
             delay(1000)
             remaining = (remaining - 1).coerceAtLeast(0)
         }
-        if (remaining == 0) running = false
+        if (remaining == 0) {
+            running = false
+            coordinator.stopQuestion()
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme()) {
@@ -148,6 +176,7 @@ private fun SongAiArenaApp(context: Context) {
                         }
                         Button(onClick = {
                             if (questions.isNotEmpty()) {
+                                coordinator.stopQuestion()
                                 current = questions.random()
                                 remaining = duration
                                 reveal = false
@@ -161,6 +190,8 @@ private fun SongAiArenaApp(context: Context) {
                     }
                     Screen.STAGE -> {
                         Text("YARIŞMA SAHNESİ", style = MaterialTheme.typography.titleLarge)
+                        Text("TikTok LIVE: $status", color = MaterialTheme.colorScheme.secondary)
+                        Text("Alınan yorum: $liveCommentCount")
                         Text(current?.category ?: "Kategori", color = MaterialTheme.colorScheme.secondary)
                         Text(current?.question ?: "Soru seçilmedi", style = MaterialTheme.typography.headlineSmall)
                         ElevatedCard(Modifier.fillMaxWidth()) {
@@ -172,13 +203,24 @@ private fun SongAiArenaApp(context: Context) {
                         Text("Kalan süre: $remaining sn", style = MaterialTheme.typography.headlineMedium)
                         if (winner.isNotBlank()) Text("🏆 KAZANAN: $winner", style = MaterialTheme.typography.titleLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { remaining = duration; reveal = false; winner = ""; running = true }) { Text("BAŞLAT") }
-                            OutlinedButton(onClick = { running = false; reveal = true }) { Text("CEVABI GÖSTER") }
+                            Button(onClick = {
+                                coordinator.startQuestion(current?.answer.orEmpty())
+                                remaining = duration
+                                reveal = false
+                                winner = ""
+                                running = true
+                            }) { Text("BAŞLAT") }
+                            OutlinedButton(onClick = {
+                                running = false
+                                coordinator.stopQuestion()
+                                reveal = true
+                            }) { Text("CEVABI GÖSTER") }
                         }
                         OutlinedTextField(value = manualWinner, onValueChange = { manualWinner = it }, label = { Text("Kazanan kullanıcı adı (manuel)") }, modifier = Modifier.fillMaxWidth())
                         Button(onClick = { if (manualWinner.isNotBlank()) winner = manualWinner.trim() }, modifier = Modifier.fillMaxWidth()) { Text("KAZANANI DUYUR") }
                         OutlinedButton(onClick = {
                             running = false
+                            coordinator.stopQuestion()
                             if (questions.isNotEmpty()) {
                                 current = questions.random()
                                 remaining = duration
@@ -187,7 +229,7 @@ private fun SongAiArenaApp(context: Context) {
                                 manualWinner = ""
                             }
                         }, modifier = Modifier.fillMaxWidth()) { Text("SONRAKİ SORU") }
-                        OutlinedButton(onClick = { running = false; screen = Screen.HOME }) { Text("ANA MENÜ") }
+                        OutlinedButton(onClick = { running = false; coordinator.stopQuestion(); screen = Screen.HOME }) { Text("ANA MENÜ") }
                     }
                     Screen.QUESTIONS -> {
                         Text("SORU BANKASI • ${questions.size} SORU", style = MaterialTheme.typography.titleLarge)
@@ -242,6 +284,7 @@ private fun SongAiArenaApp(context: Context) {
                                                 saveQuestions(context, updated)
                                             }) { Text("SİL") }
                                             TextButton(onClick = {
+                                                coordinator.stopQuestion()
                                                 current = indexed.value
                                                 remaining = duration
                                                 reveal = false
@@ -262,9 +305,19 @@ private fun SongAiArenaApp(context: Context) {
                         Slider(value = duration.toFloat(), onValueChange = { duration = it.toInt().coerceIn(5, 90) }, valueRange = 5f..90f)
                         Button(onClick = {
                             prefs.edit().putString("tiktok_username", username).putInt("duration", duration).apply()
-                            status = if (username.isBlank()) "TikTok kullanıcı adı girilmedi" else "@$username kaydedildi • bağlantı modülü beklemede"
+                            status = if (username.isBlank()) "TikTok kullanıcı adı girilmedi" else "@$username kaydedildi"
                         }, modifier = Modifier.fillMaxWidth()) { Text("AYARLARI KAYDET") }
-                        Text("TikTok yorum bağlantısı bu sürümde henüz etkin değil. Bağlantı olmadan yarışma ve soru bankası çalışır.", color = MaterialTheme.colorScheme.secondary)
+                        Button(
+                            onClick = { liveClient.connect(username) },
+                            enabled = username.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("TIKTOK LIVE'A BAĞLAN") }
+                        OutlinedButton(
+                            onClick = { liveClient.disconnect() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("BAĞLANTIYI KES") }
+                        Text(status, color = MaterialTheme.colorScheme.secondary)
+                        Text("Bağlantı, uygulama içine gömülü Node.js motoru ve resmi olmayan TikTok LIVE Webcast entegrasyonu üzerinden çalışır. TikTok tarafındaki değişiklikler bağlantıyı etkileyebilir.", color = MaterialTheme.colorScheme.secondary)
                         OutlinedButton(onClick = { screen = Screen.HOME }, modifier = Modifier.fillMaxWidth()) { Text("GERİ") }
                     }
                 }
