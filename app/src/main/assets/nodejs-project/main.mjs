@@ -6,7 +6,8 @@ const PORT = 38177;
 const TOKEN = process.argv[2] || '';
 const clients = new Set();
 let connection = null;
-let reconnecting = false;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
 
 function authorized(req) {
   const supplied = req.headers.authorization || '';
@@ -40,9 +41,35 @@ async function readBody(req) {
 async function disconnect() {
   const old = connection;
   connection = null;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  reconnectAttempts = 0;
   if (old) {
     try { await old.disconnect(); } catch {}
   }
+}
+
+function scheduleReconnect(current) {
+  if (connection !== current || reconnectTimer) return;
+  if (reconnectAttempts >= 3) {
+    publish({ type: 'status', state: 'error', message: 'TikTok bağlantısı 3 denemeden sonra kurulamadı. Yeniden bağlanmayı deneyin.' });
+    return;
+  }
+  reconnectAttempts += 1;
+  const waitMs = reconnectAttempts * 5000;
+  publish({ type: 'status', state: 'reconnecting', message: `LIVE bağlantısı kesildi; ${Math.round(waitMs / 1000)} saniye sonra yeniden deneniyor (${reconnectAttempts}/3)` });
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    if (connection !== current) return;
+    try {
+      const state = await current.connect();
+      reconnectAttempts = 0;
+      publish({ type: 'status', state: 'connected', message: 'TikTok LIVE bağlantısı yeniden kuruldu', roomId: state.roomId });
+    } catch (error) {
+      publish({ type: 'status', state: 'error', message: `Yeniden bağlantı denemesi başarısız: ${error?.message || error}` });
+      scheduleReconnect(current);
+    }
+  }, waitMs);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -104,9 +131,7 @@ const server = http.createServer(async (req, res) => {
         publish({ type: 'status', state: 'error', message: String(info || exception?.message || 'TikTok bağlantı hatası') });
       });
       current.on(ControlEvent.DISCONNECTED, () => {
-        if (connection === current) {
-          publish({ type: 'status', state: 'disconnected', message: 'TikTok LIVE bağlantısı kesildi' });
-        }
+        if (connection === current) scheduleReconnect(current);
       });
 
       publish({ type: 'status', state: 'connecting', message: `@${username} yayınına bağlanılıyor` });
