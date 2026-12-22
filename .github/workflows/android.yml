@@ -1,8 +1,8 @@
-name: SongAI Arena — Native TikTok LIVE APK
+name: SongAI Arena — Cloud TikTok LIVE APK
 
 on:
   push:
-    branches: ["feature/legacy-songaitv-termux-bridge"]
+    branches: ["feature/legacy-songaitv-termux-bridge", "feature/render-tiktok-bridge"]
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           KEY_PASSWORD_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD_SECRET" ] || [ -z "$KEY_ALIAS_SECRET" ] || [ -z "$KEY_PASSWORD_SECRET" ]; then
-            echo "::error::SongAI Arena icin yeni imza anahtari bir kez GitHub Actions secrets'a eklenmeli. Bu anahtar eski Songaitv uygulamasindan bagimsizdir."
+            echo "::error::SongAI Arena signing secrets are missing."
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/songai-arena-release.jks"
@@ -59,16 +59,13 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Ayni paket ve ayni imza ile Release APK derle
+      - name: Release APK derle
         env:
           ANDROID_KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
           ANDROID_KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ env.KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
         run: |
-          test -n "$ANDROID_KEYSTORE_PASSWORD"
-          test -n "$ANDROID_KEY_ALIAS"
-          test -n "$ANDROID_KEY_PASSWORD"
           gradle assembleRelease --no-daemon
 
       - name: APK dosyasini yukle
