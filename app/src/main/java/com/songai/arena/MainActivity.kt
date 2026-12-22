@@ -10,7 +10,6 @@ import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
-import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -244,23 +243,26 @@ var winner by remember { mutableStateOf<String?>(null) }
 val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
 val bridge = remember {
-    TikTokBridgeClient(
+    TikTokLiveManager(
         onStatus = { connected, error ->
             mainHandler.post {
                 bridgeConnected = connected
+                bridgeStarting = false
                 bridgeError = error
+                bridgeMessage = if (connected) "TikTok LIVE bağlantısı kuruldu." else (error ?: "TikTok LIVE bağlantısı kapalı.")
             }
         },
         onWinner = { username, displayName, answer ->
-    mainHandler.post {
-        if (winner == null) {
-            winner = displayName.ifBlank { username }
-            reveal = true
-            running = false
-            tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
-        }
-    }
-}
+            mainHandler.post {
+                if (winner == null) {
+                    winner = displayName.ifBlank { username }
+                    reveal = true
+                    running = false
+                    tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
+                }
+            }
+        },
+        onChat = { _, _ -> }
     )
 }
 
@@ -273,7 +275,7 @@ DisposableEffect(bridge) {
 LaunchedEffect(page, current?.id) {
     if (page == "stage" && current != null) {
         winner = null
-        bridge.sendQuestion(
+        bridge.setQuestion(
             current!!.id.toString(),
             current!!.answer
         )
@@ -476,14 +478,11 @@ bridgeError,
                         }
                     },
                     onStop = {
-                        bridge.stopServer { ok, error ->
-                            mainHandler.post {
-                                bridge.disconnect()
-                                bridgeConnected = false
-                                bridgeStarting = false
-                                bridgeMessage = if (ok) "TikTok bağlantısı durduruldu." else "Köprüye ulaşılamadı: " + (error ?: "Termux'ta çalışıyor olmayabilir")
-                            }
-                        }
+                        bridge.disconnect()
+                        bridgeConnected = false
+                        bridgeStarting = false
+                        bridgeError = null
+                        bridgeMessage = "TikTok bağlantısı durduruldu."
                     }
                 )
 
@@ -1176,26 +1175,6 @@ private fun AiScreen(info: String, onBack: () -> Unit, onInfo: (String) -> Unit)
 }
 
 
-private fun runTermuxCommand(
-    context: android.content.Context,
-    command: String,
-    background: Boolean
-): Boolean {
-    val intent = Intent("com.termux.RUN_COMMAND").apply {
-        setClassName("com.termux", "com.termux.app.RunCommandService")
-        putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
-        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
-        putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
-        putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
-    }
-    return try {
-        context.startService(intent)
-        true
-    } catch (_: Exception) {
-        false
-    }
-}
-
 @Composable
 private fun TikTokConnectScreen(
     username: String,
@@ -1205,8 +1184,6 @@ private fun TikTokConnectScreen(
     message: String,
     onBack: () -> Unit,
     onUsername: (String) -> Unit,
-    onOpenTermux: () -> Unit,
-    onSetup: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit
 ) {
@@ -1233,21 +1210,13 @@ private fun TikTokConnectScreen(
             Text(message, color = Cyan, fontSize = 12.sp)
         }
         PanelCard {
-            Text("İlk kurulum – bir kez yap", color = Gold, fontWeight = FontWeight.Bold)
-            Text("1. Android Ayarları > Uygulamalar > SongAI Arena > İzinler bölümünden “Termux ortamında komut çalıştır” iznini ver. Ardından Termux uygulamasını açıp aşağıdaki komutu bir kez çalıştır:", color = Color.White)
-            Text(
-                "mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings",
-                color = Cyan,
-                fontSize = 12.sp
-            )
-            Text("2. Ardından kurulum düğmesine bas. Gerekli Node.js paketleri ve SongAI köprüsü Termux'a yüklenir.", color = Color.LightGray)
-            ArenaButton("TERMUX'U AÇ", Color(0xFFB8C5D9), onOpenTermux, Icons.Default.Terminal)
-            ArenaButton("TERMUX KURULUMUNU YAP", Purple, onSetup, Icons.Default.Download)
+            Text("Uygulama içi bağlantı", color = Gold, fontWeight = FontWeight.Bold)
+            Text("TikTok LIVE yorum bağlantısı doğrudan SongAI Arena tarafından kurulur. Harici uygulama, Termux kurulumu veya komut izni gerekmez.", color = Color.LightGray)
         }
         ArenaButton(if (starting) "BAĞLANTI BAŞLATILIYOR..." else "TIKTOK BAĞLANTISINI BAŞLAT", Green, onStart, Icons.Default.PlayArrow)
         ArenaButton("TIKTOK BAĞLANTISINI DURDUR", Red, onStop, Icons.Default.Stop)
         Text(
-            "Not: Termux ve internet bağlantısı açık olmalı. TikTok hesabın herkese açık canlı yayın açıyor olmalı. Bu entegrasyon resmi TikTok API'si değildir; açık LIVE yorum akışını kullanır.",
+            "Not: İnternet bağlantısı açık olmalı ve kullanıcı adı herkese açık bir TikTok LIVE yayınına ait olmalı. Bu entegrasyon resmi TikTok API'si değildir; açık LIVE yorum akışını kullanır.",
             color = Color.Gray,
             fontSize = 11.sp
         )
