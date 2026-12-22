@@ -2,6 +2,8 @@ package com.songai.arena
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -119,23 +121,22 @@ private fun SongAiArenaApp(context: Context) {
     var winner by remember { mutableStateOf("") }
     var manualWinner by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("TikTok LIVE bağlantısı kapalı") }
-    var liveCommentCount by remember { mutableIntStateOf(0) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val coordinator = remember {
         LiveCommentCoordinator { selected ->
-            winner = selected.username
-            reveal = true
-            running = false
-            status = "🏆 @${selected.username} ilk doğru cevabı verdi"
+            mainHandler.post {
+                winner = selected.username
+                reveal = true
+                running = false
+                status = "🏆 @${selected.username} ilk doğru cevabı verdi"
+            }
         }
     }
     val liveClient = remember {
         TikTokLiveClient(
             context = context,
             onStatus = { status = it },
-            onComment = { event ->
-                liveCommentCount++
-                coordinator.onComment(event)
-            }
+            onComment = { event -> coordinator.onComment(event) }
         )
     }
     DisposableEffect(Unit) {
@@ -191,7 +192,6 @@ private fun SongAiArenaApp(context: Context) {
                     Screen.STAGE -> {
                         Text("YARIŞMA SAHNESİ", style = MaterialTheme.typography.titleLarge)
                         Text("TikTok LIVE: $status", color = MaterialTheme.colorScheme.secondary)
-                        Text("Alınan yorum: $liveCommentCount")
                         Text(current?.category ?: "Kategori", color = MaterialTheme.colorScheme.secondary)
                         Text(current?.question ?: "Soru seçilmedi", style = MaterialTheme.typography.headlineSmall)
                         ElevatedCard(Modifier.fillMaxWidth()) {
