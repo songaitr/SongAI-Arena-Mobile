@@ -40,16 +40,44 @@ jobs:
         working-directory: termux-bridge
         run: node --check server.mjs
 
-      - name: Release imza anahtarini hazirla
+      - name: Yeni SongAI Arena imza anahtarini hazirla
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Kurulu Songaitv APK ile guncelleme yapabilmek icin ayni release keystore gerekli. Yeni depoda ANDROID_KEYSTORE_BASE64 secret tanimli degil."
-            exit 1
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD_SECRET" ] && [ -n "$KEY_ALIAS_SECRET" ] && [ -n "$KEY_PASSWORD_SECRET" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/songai-arena-release.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/songai-arena-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$STORE_PASSWORD_SECRET" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_CREATED=false" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Yeni SongAI Arena icin ilk imza anahtari olusturuluyor. Sonraki guncellemelerde ayni anahtari kullanmak icin SongAI-Arena-Signing-Key artifact'indaki dosyayi GitHub Actions secrets'a bir kez kaydetmelisin."
+            STORE_PASSWORD="$(openssl rand -hex 24)"
+            KEY_PASSWORD="$(openssl rand -hex 24)"
+            KEY_ALIAS="songaiarena"
+            KEYSTORE="$RUNNER_TEMP/songai-arena-release.jks"
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SongAI Arena, OU=Mobile, O=SongAI, L=Sanliurfa, C=TR"
+            mkdir -p signing-key
+            cp "$KEYSTORE" signing-key/songai-arena-release.jks
+            {
+              echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+              echo
+              echo "ANDROID_KEYSTORE_BASE64 (Termux komutu):"
+              echo "base64 -w 0 songai-arena-release.jks"
+            } > signing-key/SECRETS.txt
+            echo "KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_CREATED=true" >> "$GITHUB_ENV"
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/songai-release.jks"
-          test -s "$RUNNER_TEMP/songai-release.jks"
+          test -s "$RUNNER_TEMP/songai-arena-release.jks"
 
       - name: Gradle 8.9 kur
         uses: gradle/actions/setup-gradle@v4
@@ -58,10 +86,10 @@ jobs:
 
       - name: Ayni paket ve ayni imza ile Release APK derle
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/songai-release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ env.KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
         run: |
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
@@ -75,3 +103,12 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Yeni imza anahtarini saklama artifact'i olarak yukle
+        if: env.SIGNING_KEY_CREATED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SongAI-Arena-Signing-Key
+          path: signing-key/
+          if-no-files-found: error
+          retention-days: 90
