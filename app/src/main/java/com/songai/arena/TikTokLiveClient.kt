@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
@@ -153,18 +152,5 @@ class TikTokLiveClient(
 
     private fun postStatus(message: String) = mainHandler.post { onStatus(message) }
 
-    private fun copyAssetFolder(manager: AssetManager, assetPath: String, destination: File) {
-        destination.mkdirs()
-        val children = manager.list(assetPath) ?: emptyArray()
-        if (children.isEmpty()) {
-            manager.open(assetPath).use { input ->
-                destination.outputStream().use { output -> input.copyTo(output) }
-            }
-        } else {
-            children.forEach { child ->
-                copyAssetFolder(manager, "$assetPath/$child", File(destination, child))
-            }
-        }
-    }
 
 }
