@@ -146,7 +146,7 @@ class TikTokLiveClient(
                 val text = event.optString("text")
                 if (username.isNotBlank() && text.isNotBlank()) {
                     val timestamp = event.optLong("receivedAt", System.currentTimeMillis())
-                    mainHandler.post { onComment(LiveCommentEvent(username, text, timestamp)) }
+                    onComment(LiveCommentEvent(username, text, timestamp))
                 }
             }
         }
