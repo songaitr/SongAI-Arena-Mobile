@@ -14,6 +14,8 @@ import kotlin.concurrent.thread
  */
 object NodeRuntime {
     val bridgeToken: String = UUID.randomUUID().toString()
+    @Volatile var bridgePort: Int = 38177
+        private set
     private val started = AtomicBoolean(false)
     @Volatile private var failure: String? = null
 
@@ -42,8 +44,9 @@ object NodeRuntime {
                 copyAssetFolder(appContext.assets, "nodejs-project", nodeDir)
                 runtimePrefs.edit().putInt("assets_version", versionCode).apply()
             }
+            bridgePort = 38177 + ((appContext.packageName.hashCode() and 0x7fffffff) % 20000)
             val cache = appContext.cacheDir
-            val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, bridgeToken)
+            val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, bridgeToken, bridgePort.toString())
             thread(name = "songai-node-runtime") {
                 try {
                     val exitCode = start(args, appContext.filesDir.absolutePath, cache.absolutePath, nodeDir.absolutePath)
