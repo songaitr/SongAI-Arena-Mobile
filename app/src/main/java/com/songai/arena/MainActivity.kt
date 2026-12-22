@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Bundle
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -19,6 +20,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import android.os.Handler
@@ -205,6 +209,12 @@ var duration by remember {
 }
 
 var seconds by remember { mutableIntStateOf(duration) }
+var tiktokUsername by remember {
+    mutableStateOf(preferences.getString("tiktok_username", "") ?: "")
+}
+var bridgeStarting by remember { mutableStateOf(false) }
+var bridgeMessage by remember { mutableStateOf("TikTok bağlantısı henüz başlatılmadı.") }
+val scope = rememberCoroutineScope()
 
 var announcement by remember {
     mutableStateOf(
@@ -255,7 +265,6 @@ val bridge = remember {
 }
 
 DisposableEffect(bridge) {
-    bridge.connect()
     onDispose {
         bridge.close()
     }
@@ -332,6 +341,7 @@ LaunchedEffect(reveal, winner, page) {
             when (page) {
                 "home" -> HomeScreen(
                     questions.size,
+                    onTikTok = { page = "tiktok" },
                     onStart = {
                         current = store.random()
                         seconds = duration
@@ -421,6 +431,62 @@ bridgeError,
                     onDuration = { duration = it },
                     onAnnouncement = { announcement = it }
                 )
+
+                "tiktok" -> TikTokConnectScreen(
+                    username = tiktokUsername,
+                    connected = bridgeConnected,
+                    starting = bridgeStarting,
+                    error = bridgeError,
+                    message = bridgeMessage,
+                    onBack = { page = "home" },
+                    onUsername = { value ->
+                        tiktokUsername = value
+                        preferences.edit().putString("tiktok_username", value).apply()
+                    },
+                    onOpenTermux = {
+                        val launch = context.packageManager.getLaunchIntentForPackage("com.termux")
+                        if (launch != null) context.startActivity(launch)
+                        else bridgeMessage = "Termux yüklü değil. Önce Termux uygulamasını kurmalısın."
+                    },
+                    onSetup = {
+                        val setupCommand = "pkg update -y && pkg install -y nodejs-lts git && if [ ! -d \"\$HOME/SongAI-Arena-Mobile/.git\" ]; then git clone --depth 1 --branch feature/legacy-songaitv-termux-bridge https://github.com/songaitr/SongAI-Arena-Mobile.git \"\$HOME/SongAI-Arena-Mobile\"; else cd \"\$HOME/SongAI-Arena-Mobile\" && git fetch origin feature/legacy-songaitv-termux-bridge && git checkout feature/legacy-songaitv-termux-bridge && git pull --ff-only origin feature/legacy-songaitv-termux-bridge; fi && cd \"\$HOME/SongAI-Arena-Mobile/termux-bridge\" && npm install"
+                        if (runTermuxCommand(context, setupCommand, false)) {
+                            bridgeMessage = "Termux kurulumu başlatıldı. İşlem bitince kullanıcı adını girip bağlantıyı başlat."
+                        } else bridgeMessage = "Termux açılamadı. Termux'u kur ve dış uygulama komutlarına izin ver."
+                    },
+                    onStart = {
+                        val cleanUsername = tiktokUsername.trim().removePrefix("@")
+                            .filter { it.isLetterOrDigit() || it == '_' || it == '.' }
+                        if (cleanUsername.isBlank()) {
+                            bridgeMessage = "Önce TikTok kullanıcı adını gir."
+                        } else {
+                            tiktokUsername = cleanUsername
+                            preferences.edit().putString("tiktok_username", cleanUsername).apply()
+                            val startCommand = "cd \"\$HOME/SongAI-Arena-Mobile/termux-bridge\" && npm start -- @" + cleanUsername
+                            if (runTermuxCommand(context, startCommand, true)) {
+                                bridgeStarting = true
+                                bridgeMessage = "@" + cleanUsername + " için TikTok LIVE bağlantısı başlatılıyor..."
+                                scope.launch {
+                                    delay(2500)
+                                    bridge.connect()
+                                    bridgeStarting = false
+                                    bridgeMessage = "Köprü başlatıldı. TikTok LIVE bağlantı durumu kontrol ediliyor."
+                                }
+                            } else bridgeMessage = "Termux komutu çalıştırılamadı. Termux ayarlarını kontrol et."
+                        }
+                    },
+                    onStop = {
+                        bridge.stopServer { ok, error ->
+                            mainHandler.post {
+                                bridge.disconnect()
+                                bridgeConnected = false
+                                bridgeStarting = false
+                                bridgeMessage = if (ok) "TikTok bağlantısı durduruldu." else "Köprüye ulaşılamadı: " + (error ?: "Termux'ta çalışıyor olmayabilir")
+                            }
+                        }
+                    }
+                )
+
             }
         }
     }
@@ -475,6 +541,7 @@ private fun ArenaButton(
 @Composable
 private fun HomeScreen(
     count: Int,
+    onTikTok: () -> Unit,
     onStart: () -> Unit,
     onAdmin: () -> Unit,
     onBank: () -> Unit,
@@ -497,6 +564,7 @@ private fun HomeScreen(
         }
         Spacer(Modifier.height(8.dp))
         ArenaButton("YARIŞMAYI BAŞLAT", Red, onStart, Icons.Default.PlayArrow)
+        ArenaButton("TIKTOK BAĞLANTISI", Green, onTikTok, Icons.Default.Link)
         ArenaButton("YÖNETİM PANELİ", Gold, onAdmin, Icons.Default.Dashboard)
         ArenaButton("SORU BANKASI", Cyan, onBank, Icons.Default.Storage)
         ArenaButton("YAPAY ZEKÂ SORU MERKEZİ", Purple, onAi, Icons.Default.AutoAwesome)
@@ -1103,6 +1171,85 @@ private fun AiScreen(info: String, onBack: () -> Unit, onInfo: (String) -> Unit)
             "Güvenlik: API anahtarı uygulamaya gömülmez. Sunucu tarafında saklanır.",
             color = Color.Gray,
             fontSize = 12.sp
+        )
+    }
+}
+
+
+private fun runTermuxCommand(
+    context: android.content.Context,
+    command: String,
+    background: Boolean
+): Boolean {
+    val intent = Intent("com.termux.RUN_COMMAND").apply {
+        setClassName("com.termux", "com.termux.app.RunCommandService")
+        putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
+        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayListOf("-lc", command))
+        putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+        putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
+    }
+    return try {
+        context.startService(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+@Composable
+private fun TikTokConnectScreen(
+    username: String,
+    connected: Boolean,
+    starting: Boolean,
+    error: String?,
+    message: String,
+    onBack: () -> Unit,
+    onUsername: (String) -> Unit,
+    onOpenTermux: () -> Unit,
+    onSetup: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, null, tint = Gold)
+            }
+            Text("TIKTOK BAĞLANTISI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        }
+        PanelCard {
+            Text("TikTok LIVE hesabın", color = Gold, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Canlı yayın açtığın TikTok hesabının kullanıcı adını yaz. Şifre veya oturum bilgisi istenmez.", color = Color.LightGray)
+            Field("TikTok kullanıcı adı (@ olmadan da yazabilirsin)", username, onUsername)
+            Text(
+                if (connected) "● TIKTOK LIVE BAĞLI" else if (starting) "● BAĞLANTI BAŞLATILIYOR" else "● TIKTOK LIVE BAĞLI DEĞİL",
+                color = if (connected) Green else if (starting) Gold else Red,
+                fontWeight = FontWeight.Bold
+            )
+            if (!error.isNullOrBlank()) Text("Durum: " + error, color = Color.LightGray, fontSize = 12.sp)
+            Text(message, color = Cyan, fontSize = 12.sp)
+        }
+        PanelCard {
+            Text("İlk kurulum – bir kez yap", color = Gold, fontWeight = FontWeight.Bold)
+            Text("1. Termux uygulamasını aç ve aşağıdaki komutu bir kez çalıştır:", color = Color.White)
+            Text(
+                "mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings",
+                color = Cyan,
+                fontSize = 12.sp
+            )
+            Text("2. Ardından kurulum düğmesine bas. Gerekli Node.js paketleri ve SongAI köprüsü Termux'a yüklenir.", color = Color.LightGray)
+            ArenaButton("TERMUX'U AÇ", Color(0xFFB8C5D9), onOpenTermux, Icons.Default.Terminal)
+            ArenaButton("TERMUX KURULUMUNU YAP", Purple, onSetup, Icons.Default.Download)
+        }
+        ArenaButton(if (starting) "BAĞLANTI BAŞLATILIYOR..." else "TIKTOK BAĞLANTISINI BAŞLAT", Green, onStart, Icons.Default.PlayArrow)
+        ArenaButton("TIKTOK BAĞLANTISINI DURDUR", Red, onStop, Icons.Default.Stop)
+        Text(
+            "Not: Termux ve internet bağlantısı açık olmalı. TikTok hesabın herkese açık canlı yayın açıyor olmalı. Bu entegrasyon resmi TikTok API'si değildir; açık LIVE yorum akışını kullanır.",
+            color = Color.Gray,
+            fontSize = 11.sp
         )
     }
 }
