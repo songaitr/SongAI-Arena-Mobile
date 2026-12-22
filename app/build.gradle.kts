@@ -9,11 +9,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.songai.arena"
+        // Deliberately different from the legacy Songaitv package so both apps coexist.
+        applicationId = "com.songai.arena.mobile"
         minSdk = 23
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.4.1"
+        versionCode = 7
+        versionName = "1.4.2"
     }
 
     signingConfigs {
