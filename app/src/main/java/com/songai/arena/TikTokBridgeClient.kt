@@ -118,9 +118,28 @@ class TikTokBridgeClient(
         })
     }
 
-    fun close() {
-        socket?.close(1000, "SongAI Arena kapatıldı")
+    fun stopServer(callback: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val request = Request.Builder()
+            .url("http://127.0.0.1:8765/shutdown")
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        http.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                callback(false, e.message ?: "Köprüye ulaşılamadı")
+            }
+            override fun onResponse(call: Call, response: Response) {
+                response.use { callback(it.isSuccessful, if (it.isSuccessful) null else "HTTP ${it.code}") }
+            }
+        })
+    }
+
+    fun disconnect() {
+        socket?.close(1000, "SongAI Arena bağlantısı kapatıldı")
         socket = null
+    }
+
+    fun close() {
+        disconnect()
         http.dispatcher.executorService.shutdown()
         http.connectionPool.evictAll()
     }
