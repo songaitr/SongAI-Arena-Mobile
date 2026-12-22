@@ -1,35 +1,27 @@
-# SongAI Arena Mobile
+# SongAI Arena — preserved legacy Android app + Termux TikTok bridge
 
-Android-first rebuild of SongAI Arena. The legacy `songaitr/Songaitv` repository is a read-only reference and is never modified by this project.
+This branch restores the original Songaitv Android application source without redesigning its screens or changing its existing question-bank, stage, audio, timer, settings, or manual controls.
 
-## Current implementation
+## Android app
+- Original Kotlin/Jetpack Compose source, application ID `com.songai.arena`.
+- Original arena background and four original WAV audio assets are fetched from the read-only source repository during CI.
+- Build: GitHub Actions → **SongAI Arena — Legacy + Termux Bridge** → latest run → artifact **SongAI-Arena-Legacy-Debug**.
 
-- Android home, stage, question bank, settings, timer and answer reveal.
-- Offline-first competition flow; TikTok connectivity is optional.
-- Turkish-aware exact-answer judging. The first valid correct comment wins once per question.
-- Embedded Node.js 24 mobile runtime and an in-app TikTok LIVE connector bridge. The APK does not require Termux or a separately operated server.
-- The stage consumes LIVE comments and automatically reveals the correct answer and winner when the first exact match arrives.
+## TikTok LIVE through Termux
+The Android app connects to `ws://127.0.0.1:8765` and posts the active answer to `http://127.0.0.1:8765/answer`. Start the bridge on the same Android phone in Termux:
 
-## TikTok LIVE connection
+```bash
+pkg update -y
+pkg install nodejs-lts git -y
+git clone --branch feature/legacy-songaitv-termux-bridge https://github.com/songaitr/SongAI-Arena-Mobile.git
+cd SongAI-Arena-Mobile/termux-bridge
+npm install
+npm start -- @TIKTOK_KULLANICI_ADI
+```
 
-1. Open **Ayarlar** and enter the broadcaster's public TikTok username (without the @ is also accepted).
-2. Save settings and select **TIKTOK LIVE'A BAĞLAN**.
-3. Open a question on the stage and press **BAŞLAT**. The first exact correct comment wins.
-4. The stage reveals the answer and displays the winning TikTok username. Start the next round to reset the judge.
+Replace `@TIKTOK_KULLANICI_ADI` with the public TikTok LIVE broadcaster username. Keep Termux running while the competition is active, then open SongAI Arena. The bridge binds only to localhost (127.0.0.1); it does not expose a network port.
 
-The connector reads public LIVE events through TikTok's internal Webcast interface. It is unofficial/reverse-engineered, so TikTok protocol changes, account/region restrictions, network conditions or the sign provider can interrupt service. It does not need the broadcaster's TikTok password or session cookie.
+The bridge sends chat messages to the app and emits exactly one winner for the first exact normalized answer per question. The next question resets winner detection. No TikTok password, session cookie, or account login is requested.
 
-## Build
-
-GitHub Actions downloads and verifies the pinned Node.js mobile lite archive, installs the pinned connector package, runs Kotlin unit tests, compiles the native Android bridge and uploads a debug APK. The embedded runtime is currently a prerelease build; real-device testing is still required before a production release.
-
-## Important engineering constraints
-
-- Keep the legacy repository untouched.
-- Never commit TikTok cookies, passwords, API secrets or signing material.
-- Do not claim the LIVE integration is production-ready until a real public LIVE test confirms connect, comment receipt, first-winner display, disconnect and reconnect.
-- Review the exact package and transitive dependency licenses before commercial distribution. The pinned connector package metadata declares MIT; the Node.js mobile runtime is MIT.
-
-## Architecture
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ADR-001-TIKTOK-ANDROID-INGESTION.md](docs/ADR-001-TIKTOK-ANDROID-INGESTION.md) and [docs/VALIDATION.md](docs/VALIDATION.md).
+## Important
+TikTok LIVE comment access uses the unofficial community-maintained `tiktok-live-connector` package and can stop working if TikTok changes its protocol. A successful APK build does not prove a live TikTok session works; test with an actual public LIVE session on the target phone.

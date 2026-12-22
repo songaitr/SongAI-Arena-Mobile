@@ -1,327 +1,1150 @@
+
 package com.songai.arena
 
-import android.content.Context
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.media.AudioManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.ToneGenerator
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
-import java.util.Locale
+import android.os.Handler
+import android.os.Looper
 
-private data class QuizQuestion(val category: String, val question: String, val answer: String)
-private enum class Screen { HOME, STAGE, QUESTIONS, SETTINGS }
+private val Navy = Color(0xFF071329)
+private val Panel = Color(0xFF0D1D3B)
+private val Gold = Color(0xFFE7B957)
+private val Cyan = Color(0xFF38C7F4)
+private val Purple = Color(0xFF9C62FF)
+private val Green = Color(0xFF39D98A)
+private val Red = Color(0xFFFF5364)
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { SongAiArenaApp(this) }
-    }
-}
+data class QuizQuestion(
+    val id: Long,
+    val category: String,
+    val difficulty: String,
+    val question: String,
+    val answer: String
+)
 
-private fun parseCsvLine(line: String): List<String> {
-    val out = mutableListOf<String>()
-    val cell = StringBuilder()
-    var quoted = false
-    var i = 0
-    while (i < line.length) {
-        val c = line[i]
-        when {
-            c == '"' && quoted && i + 1 < line.length && line[i + 1] == '"' -> { cell.append('"'); i++ }
-            c == '"' -> quoted = !quoted
-            c == ',' && !quoted -> { out.add(cell.toString()); cell.setLength(0) }
-            else -> cell.append(c)
+class QuestionStore(context: android.content.Context) :
+    SQLiteOpenHelper(context, "songai_arena.db", null, 1) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE questions(" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                "category TEXT NOT NULL," +
+                "difficulty TEXT NOT NULL," +
+                "question TEXT NOT NULL," +
+                "answer TEXT NOT NULL," +
+                "used INTEGER NOT NULL DEFAULT 0)"
+        )
+
+        val samples = listOf(
+            arrayOf("Coğrafya", "Kolay", "Türkiye'nin en uzun nehri hangisidir?", "Kızılırmak"),
+            arrayOf("Bilim", "Kolay", "Suyun kimyasal formülü nedir?", "H₂O"),
+            arrayOf("Tarih", "Orta", "İstanbul hangi yıl fethedilmiştir?", "1453"),
+            arrayOf("Genel Kültür", "Orta", "Dünyanın en büyük okyanusu hangisidir?", "Pasifik Okyanusu"),
+            arrayOf("Müzik", "Kolay", "Bağlamada en kalın tel grubuna ne ad verilir?", "Bam telleri")
+        )
+
+        samples.forEach { row ->
+            val values = ContentValues().apply {
+                put("category", row[0])
+                put("difficulty", row[1])
+                put("question", row[2])
+                put("answer", row[3])
+            }
+            db.insert("questions", null, values)
         }
-        i++
     }
-    out.add(cell.toString())
-    return out
-}
 
-private fun loadBundledQuestions(context: Context): List<QuizQuestion> {
-    val result = mutableListOf<QuizQuestion>()
-    context.assets.open("questions.csv").use { stream ->
-        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
-            lines.forEach { raw ->
-                val line = raw.trimStart('\uFEFF').trim()
-                if (line.isBlank() || line.startsWith("<PARSED") || line.startsWith("TAB NAME:") || line.startsWith("index,")) return@forEach
-                val cells = parseCsvLine(line)
-                // Exported source includes a numeric index before category/question/answer.
-                val offset = if (cells.size >= 4 && cells[0].toIntOrNull() != null) 1 else 0
-                if (cells.size >= offset + 3) {
-                    val category = cells[offset].trim()
-                    val question = cells[offset + 1].trim()
-                    val answer = cells[offset + 2].trim()
-                    if (category.isNotBlank() && question.isNotBlank() && answer.isNotBlank()) {
-                        result.add(QuizQuestion(category, question, answer))
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    fun all(): List<QuizQuestion> {
+        val result = mutableListOf<QuizQuestion>()
+        readableDatabase.rawQuery(
+            "SELECT id,category,difficulty,question,answer FROM questions ORDER BY id DESC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    QuizQuestion(
+                        cursor.getLong(0),
+                        cursor.getString(1),
+                        cursor.getString(2),
+                        cursor.getString(3),
+                        cursor.getString(4)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    fun add(category: String, difficulty: String, question: String, answer: String) {
+        val values = ContentValues().apply {
+            put("category", category)
+            put("difficulty", difficulty)
+            put("question", question)
+            put("answer", answer)
+        }
+        writableDatabase.insert("questions", null, values)
+    }
+
+    fun update(item: QuizQuestion) {
+        val values = ContentValues().apply {
+            put("category", item.category)
+            put("difficulty", item.difficulty)
+            put("question", item.question)
+            put("answer", item.answer)
+        }
+        writableDatabase.update(
+            "questions",
+            values,
+            "id=?",
+            arrayOf(item.id.toString())
+        )
+    }
+
+    fun deleteMany(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val placeholders = ids.joinToString(",") { "?" }
+        writableDatabase.delete(
+            "questions",
+            "id IN ($placeholders)",
+            ids.map { it.toString() }.toTypedArray()
+        )
+    }
+
+    fun random(): QuizQuestion? =
+        all().filter { it.question.isNotBlank() }.shuffled().firstOrNull()
+
+    fun importCsv(uri: Uri, resolver: android.content.ContentResolver): Int {
+        var count = 0
+        resolver.openInputStream(uri)?.use { stream ->
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
+                lines.drop(1).forEach { line ->
+                    val parts = line.split(';', ',', '\t')
+                    if (parts.size >= 3 &&
+                        parts[1].isNotBlank() &&
+                        parts[2].isNotBlank()
+                    ) {
+                        add(
+                            parts[0].trim().trim('"').ifBlank { "Genel Kültür" },
+                            "Orta",
+                            parts[1].trim().trim('"'),
+                            parts[2].trim().trim('"')
+                        )
+                        count++
                     }
                 }
             }
         }
+        return count
     }
-    return result
 }
 
-private fun loadQuestions(context: Context): MutableList<QuizQuestion> {
-    val prefs = context.getSharedPreferences("songai_arena", Context.MODE_PRIVATE)
-    val saved = prefs.getString("questions_json", null)
-    if (saved != null) {
-        try {
-            val arr = JSONArray(saved)
-            val list = mutableListOf<QuizQuestion>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                list.add(QuizQuestion(o.optString("category"), o.optString("question"), o.optString("answer")))
-            }
-            if (list.isNotEmpty()) return list
-        } catch (_: Exception) { }
-    }
-    return loadBundledQuestions(context).toMutableList()
-}
+class MainActivity : ComponentActivity() {
+    private lateinit var store: QuestionStore
 
-private fun saveQuestions(context: Context, questions: List<QuizQuestion>) {
-    val arr = JSONArray()
-    questions.forEach {
-        arr.put(JSONObject().put("category", it.category).put("question", it.question).put("answer", it.answer))
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = QuestionStore(this)
+        setContent { ArenaApp(store) }
     }
-    context.getSharedPreferences("songai_arena", Context.MODE_PRIVATE).edit()
-        .putString("questions_json", arr.toString()).apply()
 }
 
 @Composable
-private fun SongAiArenaApp(context: Context) {
-    val prefs = remember { context.getSharedPreferences("songai_arena", Context.MODE_PRIVATE) }
-    var screen by remember { mutableStateOf(Screen.HOME) }
-    var username by remember { mutableStateOf(prefs.getString("tiktok_username", "") ?: "") }
-    var duration by remember { mutableIntStateOf(prefs.getInt("duration", 20).coerceIn(5, 90)) }
-    var questions by remember { mutableStateOf(loadQuestions(context)) }
-    var selectedCategory by remember { mutableStateOf("Tümü") }
-    var search by remember { mutableStateOf("") }
-    var questionText by remember { mutableStateOf("") }
-    var answerText by remember { mutableStateOf("") }
-    var categoryText by remember { mutableStateOf("Genel Kültür") }
-    var editingIndex by remember { mutableIntStateOf(-1) }
+private fun ArenaApp(store: QuestionStore) {
+    var page by remember { mutableStateOf("home") }
+    var questions by remember { mutableStateOf(store.all()) }
     var current by remember { mutableStateOf<QuizQuestion?>(null) }
-    var reveal by remember { mutableStateOf(false) }
-    var remaining by remember { mutableIntStateOf(duration) }
+val context = LocalContext.current
+
+val preferences = remember {
+    context.getSharedPreferences("songai_arena_settings", android.content.Context.MODE_PRIVATE)
+}
+
+var duration by remember {
+    mutableIntStateOf(preferences.getInt("duration", 30))
+}
+
+var seconds by remember { mutableIntStateOf(duration) }
+
+var announcement by remember {
+    mutableStateOf(
+        preferences.getString(
+            "announcement",
+            "CEVABINIZI YORUMLARA YAZIN!"
+        ) ?: "CEVABINIZI YORUMLARA YAZIN!"
+    )
+}
     var running by remember { mutableStateOf(false) }
-    var winner by remember { mutableStateOf("") }
-    var manualWinner by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("TikTok LIVE bağlantısı kapalı") }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val coordinator = remember {
-        LiveCommentCoordinator { selected ->
+    var reveal by remember { mutableStateOf(false) }
+    var aiInfo by remember {
+        mutableStateOf("Yapay zekâ soru üretimi için güvenli sunucu adresi henüz tanımlanmadı.")
+    }
+    LaunchedEffect(duration, announcement) {
+        preferences.edit()
+            .putInt("duration", duration)
+            .putString("announcement", announcement)
+            .apply()
+    }
+    
+    val tone = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 55) }
+    var bridgeConnected by remember { mutableStateOf(false) }
+var bridgeError by remember { mutableStateOf<String?>(null) }
+var winner by remember { mutableStateOf<String?>(null) }
+
+val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+val bridge = remember {
+    TikTokBridgeClient(
+        onStatus = { connected, error ->
             mainHandler.post {
-                winner = selected.username
+                bridgeConnected = connected
+                bridgeError = error
+            }
+        },
+        onWinner = { username, displayName, answer ->
+    mainHandler.post {
+        if (winner == null) {
+            winner = displayName.ifBlank { username }
+            reveal = true
+            running = false
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
+        }
+    }
+}
+    )
+}
+
+DisposableEffect(bridge) {
+    bridge.connect()
+    onDispose {
+        bridge.close()
+    }
+}
+
+LaunchedEffect(page, current?.id) {
+    if (page == "stage" && current != null) {
+        winner = null
+        bridge.sendQuestion(
+            current!!.id.toString(),
+            current!!.answer
+        )
+    }
+}
+
+LaunchedEffect(reveal, winner, page) {
+    if (reveal && page == "stage") {
+        delay(5000)
+        current = store.random()
+        seconds = duration
+        reveal = false
+        winner = null
+        running = true
+        tone.startTone(ToneGenerator.TONE_PROP_ACK, 250)
+    }
+}
+    
+    
+
+    val picker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val count = store.importCsv(uri, context.contentResolver)
+            questions = store.all()
+            aiInfo = "$count soru içe aktarıldı."
+        }
+    }
+
+    BackHandler(enabled = page != "home") {
+        running = false
+        page = "home"
+    }
+
+    LaunchedEffect(page, running, seconds) {
+        if (page == "stage" && running && seconds > 0) {
+            delay(1000)
+            seconds--
+            if (seconds in 1..10) {
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 100)
+            }
+            if (seconds == 0) {
                 reveal = true
                 running = false
-                status = "🏆 @${selected.username} ilk doğru cevabı verdi"
+                tone.startTone(ToneGenerator.TONE_PROP_NACK, 700)
             }
         }
     }
-    val liveClient = remember {
-        TikTokLiveClient(
-            context = context,
-            onStatus = { status = it },
-            onComment = { event -> coordinator.onComment(event) }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Gold,
+            background = Navy,
+            surface = Panel
         )
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            coordinator.stopQuestion()
-            liveClient.disconnect()
-        }
-    }
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF101F40), Color(0xFF030814), Color(0xFF080D1B))
+                )
+            )
+        ) {
+            when (page) {
+                "home" -> HomeScreen(
+                    questions.size,
+                    onStart = {
+                        current = store.random()
+                        seconds = duration
+                        reveal = false
+                        running = true
+                        page = "stage"
+                    },
+                    onAdmin = { page = "admin" },
+                    onBank = { page = "bank" },
+                    onAi = { page = "ai" },
+                    onSettings = { page = "settings" }
+                )
 
-    LaunchedEffect(running) {
-        while (running && remaining > 0) {
-            delay(1000)
-            remaining = (remaining - 1).coerceAtLeast(0)
-        }
-        if (remaining == 0) {
-            running = false
-            coordinator.stopQuestion()
+                "stage" -> StageScreen(
+                    current,
+                    seconds,
+                    announcement,
+                    reveal,
+                    winner,
+bridgeConnected,
+bridgeError,
+                    onPause = { running = !running },
+                    onExit = {
+                        running = false
+                        page = "home"
+                    },
+                    onNext = {
+                        current = store.random()
+                        seconds = duration
+                        reveal = false
+                        winner = null
+                        running = true
+                        tone.startTone(ToneGenerator.TONE_PROP_ACK, 250)
+                    },
+                    onReveal = {
+                        reveal = true
+                        running = false
+                    }
+                )
+
+                "admin" -> AdminScreen(
+                    onBack = { page = "home" },
+                    onBank = { page = "bank" },
+                    onAi = { page = "ai" },
+                    onSettings = { page = "settings" },
+                    onStage = {
+                        current = store.random()
+                        seconds = duration
+                        reveal = false
+                        running = true
+                        page = "stage"
+                    }
+                )
+
+                "bank" -> BankScreen(
+                    items = questions,
+                    onBack = { page = "admin" },
+                    onAdd = { category, difficulty, question, answer ->
+                        store.add(category, difficulty, question, answer)
+                        questions = store.all()
+                    },
+                    onUpdate = {
+                        store.update(it)
+                        questions = store.all()
+                    },
+                    onDeleteMany = {
+                        store.deleteMany(it)
+                        questions = store.all()
+                    },
+                    onImport = {
+                        picker.launch(
+                            arrayOf("text/*", "text/csv", "application/vnd.ms-excel")
+                        )
+                    }
+                )
+
+                "ai" -> AiScreen(
+                    info = aiInfo,
+                    onBack = { page = "admin" },
+                    onInfo = { aiInfo = it }
+                )
+
+                "settings" -> SettingsScreen(
+                    duration,
+                    announcement,
+                    onBack = { page = "admin" },
+                    onDuration = { duration = it },
+                    onAnnouncement = { announcement = it }
+                )
+            }
         }
     }
+}
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
-        Scaffold { padding ->
-            Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("SongAI ARENA", style = MaterialTheme.typography.headlineMedium)
-                Text("Canlı yarışma yönetimi", color = MaterialTheme.colorScheme.secondary)
-                when (screen) {
-                    Screen.HOME -> {
-                        ElevatedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("SORU BANKASI", style = MaterialTheme.typography.titleMedium)
-                                Text("${questions.size} soru • ${questions.map { it.category }.distinct().size} kategori")
-                                Text("Yayıncı: " + if (username.isBlank()) "Ayarlanmadı" else "@$username")
-                                Text(status, color = MaterialTheme.colorScheme.secondary)
-                            }
-                        }
-                        Button(onClick = {
-                            if (questions.isNotEmpty()) {
-                                coordinator.stopQuestion()
-                                current = questions.random()
-                                remaining = duration
-                                reveal = false
-                                winner = ""
-                                running = false
-                                screen = Screen.STAGE
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("YARIŞMAYI AÇ") }
-                        OutlinedButton(onClick = { screen = Screen.QUESTIONS }, modifier = Modifier.fillMaxWidth()) { Text("SORU BANKASI") }
-                        OutlinedButton(onClick = { screen = Screen.SETTINGS }, modifier = Modifier.fillMaxWidth()) { Text("AYARLAR") }
-                    }
-                    Screen.STAGE -> {
-                        Text("YARIŞMA SAHNESİ", style = MaterialTheme.typography.titleLarge)
-                        Text("TikTok LIVE: $status", color = MaterialTheme.colorScheme.secondary)
-                        Text(current?.category ?: "Kategori", color = MaterialTheme.colorScheme.secondary)
-                        Text(current?.question ?: "Soru seçilmedi", style = MaterialTheme.typography.headlineSmall)
-                        ElevatedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(if (reveal) "DOĞRU CEVAP" else "CEVAP BEKLENİYOR", style = MaterialTheme.typography.labelLarge)
-                                Text(if (reveal) current?.answer ?: "" else "••••••••", style = MaterialTheme.typography.headlineMedium)
-                            }
-                        }
-                        Text("Kalan süre: $remaining sn", style = MaterialTheme.typography.headlineMedium)
-                        if (winner.isNotBlank()) Text("🏆 KAZANAN: $winner", style = MaterialTheme.typography.titleLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                coordinator.startQuestion(current?.answer.orEmpty())
-                                remaining = duration
-                                reveal = false
-                                winner = ""
-                                running = true
-                            }) { Text("BAŞLAT") }
-                            OutlinedButton(onClick = {
-                                running = false
-                                coordinator.stopQuestion()
-                                reveal = true
-                            }) { Text("CEVABI GÖSTER") }
-                        }
-                        OutlinedTextField(value = manualWinner, onValueChange = { manualWinner = it }, label = { Text("Kazanan kullanıcı adı (manuel)") }, modifier = Modifier.fillMaxWidth())
-                        Button(onClick = { if (manualWinner.isNotBlank()) winner = manualWinner.trim() }, modifier = Modifier.fillMaxWidth()) { Text("KAZANANI DUYUR") }
-                        OutlinedButton(onClick = {
-                            running = false
-                            coordinator.stopQuestion()
-                            if (questions.isNotEmpty()) {
-                                current = questions.random()
-                                remaining = duration
-                                reveal = false
-                                winner = ""
-                                manualWinner = ""
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) { Text("SONRAKİ SORU") }
-                        OutlinedButton(onClick = { running = false; coordinator.stopQuestion(); screen = Screen.HOME }) { Text("ANA MENÜ") }
-                    }
-                    Screen.QUESTIONS -> {
-                        Text("SORU BANKASI • ${questions.size} SORU", style = MaterialTheme.typography.titleLarge)
-                        OutlinedTextField(value = search, onValueChange = { search = it }, label = { Text("Soru ara") }, modifier = Modifier.fillMaxWidth())
-                        val categories = listOf("Tümü") + questions.map { it.category }.distinct().sorted()
-                        var categoryMenu by remember { mutableStateOf(false) }
-                        Box {
-                            OutlinedButton(onClick = { categoryMenu = true }) { Text(selectedCategory) }
-                            DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
-                                categories.forEach { cat -> DropdownMenuItem(text = { Text(cat) }, onClick = { selectedCategory = cat; categoryMenu = false }) }
-                            }
-                        }
-                        OutlinedTextField(value = categoryText, onValueChange = { categoryText = it }, label = { Text("Kategori") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = questionText, onValueChange = { questionText = it }, label = { Text("Soru") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = answerText, onValueChange = { answerText = it }, label = { Text("Doğru cevap") }, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                if (categoryText.isNotBlank() && questionText.isNotBlank() && answerText.isNotBlank()) {
-                                    val updated = questions.toMutableList()
-                                    val q = QuizQuestion(categoryText.trim(), questionText.trim(), answerText.trim())
-                                    if (editingIndex in updated.indices) updated[editingIndex] = q else updated.add(q)
-                                    questions = updated
-                                    saveQuestions(context, updated)
-                                    editingIndex = -1
-                                    questionText = ""; answerText = ""; categoryText = "Genel Kültür"
-                                }
-                            }) { Text(if (editingIndex >= 0) "GÜNCELLE" else "SORU EKLE") }
-                            OutlinedButton(onClick = { editingIndex = -1; questionText = ""; answerText = ""; categoryText = "Genel Kültür" }) { Text("TEMİZLE") }
-                        }
-                        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            val filtered = questions.withIndex().filter { (_, q) ->
-                                (selectedCategory == "Tümü" || q.category == selectedCategory) &&
-                                (search.isBlank() || q.question.contains(search, true) || q.answer.contains(search, true))
-                            }
-                            items(filtered, key = { it.index }) { indexed ->
-                                ElevatedCard {
-                                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                                        Text(indexed.value.category, color = MaterialTheme.colorScheme.secondary)
-                                        Text(indexed.value.question)
-                                        Text("Cevap: ${indexed.value.answer}")
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = {
-                                                editingIndex = indexed.index
-                                                categoryText = indexed.value.category
-                                                questionText = indexed.value.question
-                                                answerText = indexed.value.answer
-                                            }) { Text("DÜZENLE") }
-                                            TextButton(onClick = {
-                                                val updated = questions.toMutableList()
-                                                updated.removeAt(indexed.index)
-                                                questions = updated
-                                                saveQuestions(context, updated)
-                                            }) { Text("SİL") }
-                                            TextButton(onClick = {
-                                                coordinator.stopQuestion()
-                                                current = indexed.value
-                                                remaining = duration
-                                                reveal = false
-                                                winner = ""
-                                                screen = Screen.STAGE
-                                            }) { Text("SAHNEYE AL") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        OutlinedButton(onClick = { screen = Screen.HOME }, modifier = Modifier.fillMaxWidth()) { Text("ANA MENÜ") }
-                    }
-                    Screen.SETTINGS -> {
-                        Text("AYARLAR", style = MaterialTheme.typography.titleLarge)
-                        OutlinedTextField(value = username, onValueChange = { username = it.removePrefix("@").trim() }, label = { Text("TikTok kullanıcı adı") }, modifier = Modifier.fillMaxWidth())
-                        Text("Soru süresi: $duration saniye")
-                        Slider(value = duration.toFloat(), onValueChange = { duration = it.toInt().coerceIn(5, 90) }, valueRange = 5f..90f)
-                        Button(onClick = {
-                            prefs.edit().putString("tiktok_username", username).putInt("duration", duration).apply()
-                            status = if (username.isBlank()) "TikTok kullanıcı adı girilmedi" else "@$username kaydedildi"
-                        }, modifier = Modifier.fillMaxWidth()) { Text("AYARLARI KAYDET") }
-                        Button(
-                            onClick = { liveClient.connect(username) },
-                            enabled = username.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("TIKTOK LIVE'A BAĞLAN") }
-                        OutlinedButton(
-                            onClick = { liveClient.disconnect() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("BAĞLANTIYI KES") }
-                        Text(status, color = MaterialTheme.colorScheme.secondary)
-                        Text("Bağlantı, uygulama içine gömülü Node.js motoru ve resmi olmayan TikTok LIVE Webcast entegrasyonu üzerinden çalışır. TikTok tarafındaki değişiklikler bağlantıyı etkileyebilir.", color = MaterialTheme.colorScheme.secondary)
-                        OutlinedButton(onClick = { screen = Screen.HOME }, modifier = Modifier.fillMaxWidth()) { Text("GERİ") }
+@Composable
+private fun Brand() {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("♫ SongAI", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+        Text("ARENA", color = Gold, fontSize = 29.sp, fontWeight = FontWeight.Black, letterSpacing = 4.sp)
+    }
+}
+
+@Composable
+private fun PanelCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier.fillMaxWidth()
+            .background(Panel, RoundedCornerShape(20.dp))
+            .border(1.dp, Gold.copy(alpha = .65f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun ArenaButton(
+    text: String,
+    color: Color = Gold,
+    onClick: () -> Unit,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = color,
+            contentColor = Color(0xFF071329)
+        ),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, null)
+            Spacer(Modifier.width(9.dp))
+        }
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    count: Int,
+    onStart: () -> Unit,
+    onAdmin: () -> Unit,
+    onBank: () -> Unit,
+    onAi: () -> Unit,
+    onSettings: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Spacer(Modifier.height(24.dp))
+        Brand()
+        Spacer(Modifier.height(14.dp))
+        PanelCard {
+            Text("CANLI YARIŞMA PLATFORMU", color = Cyan, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text("Sahne hazır. Yarışmayı başlat!", color = Color.White, fontSize = 19.sp)
+            Text("Soru bankası: $count soru", color = Gold)
+        }
+        Spacer(Modifier.height(8.dp))
+        ArenaButton("YARIŞMAYI BAŞLAT", Red, onStart, Icons.Default.PlayArrow)
+        ArenaButton("YÖNETİM PANELİ", Gold, onAdmin, Icons.Default.Dashboard)
+        ArenaButton("SORU BANKASI", Cyan, onBank, Icons.Default.Storage)
+        ArenaButton("YAPAY ZEKÂ SORU MERKEZİ", Purple, onAi, Icons.Default.AutoAwesome)
+        ArenaButton("AYARLAR", Color(0xFFB8C5D9), onSettings, Icons.Default.Settings)
+        Spacer(Modifier.weight(1f))
+        Text("SONGAI ARENA • CANLI YARIŞMA", color = Color.Gray, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun AdminScreen(
+    onBack: () -> Unit,
+    onBank: () -> Unit,
+    onAi: () -> Unit,
+    onSettings: () -> Unit,
+    onStage: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, null, tint = Gold)
+            }
+            Text("YÖNETİM PANELİ", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
+        Brand()
+        PanelCard {
+            Text("Yarışma kontrol merkezi", color = Gold, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Yarışma ekranına geçtiğinde bu panel tamamen gizlenir.", color = Color.LightGray)
+        }
+        ArenaButton("YARIŞMA EKRANINI AÇ", Red, onStage, Icons.Default.LiveTv)
+        ArenaButton("SORU BANKASINI YÖNET", Cyan, onBank, Icons.Default.Storage)
+        ArenaButton("YAPAY ZEKÂ SORU MERKEZİ", Purple, onAi, Icons.Default.AutoAwesome)
+        ArenaButton("YARIŞMA VE SES AYARLARI", Gold, onSettings, Icons.Default.Tune)
+    }
+}
+
+@Composable
+private fun StageScreen(
+    question: QuizQuestion?,
+    seconds: Int,
+    announcement: String,
+    reveal: Boolean,
+    winner: String?,
+bridgeConnected: Boolean,
+bridgeError: String?,
+    onPause: () -> Unit,
+    onExit: () -> Unit,
+    onNext: () -> Unit,
+    onReveal: () -> Unit
+) {
+    val context = LocalContext.current
+
+    val backgroundPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+    val effectPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun playArenaEffect(resourceId: Int) {
+        backgroundPlayer.value?.let { player ->
+            try {
+                if (player.isPlaying) player.pause()
+            } catch (_: IllegalStateException) {
+            }
+        }
+
+        effectPlayer.value?.let { oldPlayer ->
+            try {
+                oldPlayer.stop()
+            } catch (_: IllegalStateException) {
+            }
+            oldPlayer.release()
+        }
+
+        val player = MediaPlayer()
+        effectPlayer.value = player
+
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+        )
+        player.setDataSource(
+            context,
+            Uri.parse("android.resource://${context.packageName}/$resourceId")
+        )
+        player.setOnPreparedListener {
+            if (effectPlayer.value === player) {
+                player.start()
+            } else {
+                player.release()
+            }
+        }
+        player.setOnCompletionListener {
+            if (effectPlayer.value === player) {
+                effectPlayer.value = null
+                player.release()
+                backgroundPlayer.value?.let { background ->
+                    try {
+                        if (!background.isPlaying) background.start()
+                    } catch (_: IllegalStateException) {
                     }
                 }
             }
+        }
+        player.setOnErrorListener { _, _, _ ->
+            if (effectPlayer.value === player) {
+                effectPlayer.value = null
+                player.release()
+                backgroundPlayer.value?.let { background ->
+                    try {
+                        if (!background.isPlaying) background.start()
+                    } catch (_: IllegalStateException) {
+                    }
+                }
+            }
+            true
+        }
+        player.prepareAsync()
+    }
+
+    DisposableEffect(Unit) {
+        val player = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            setDataSource(
+                context,
+                Uri.parse("android.resource://${context.packageName}/${R.raw.arena_theme}")
+            )
+            isLooping = true
+            setVolume(0.28f, 0.28f)
+            setOnPreparedListener {
+                if (effectPlayer.value == null) start()
+            }
+            prepareAsync()
+        }
+        backgroundPlayer.value = player
+
+        onDispose {
+            effectPlayer.value?.release()
+            effectPlayer.value = null
+            backgroundPlayer.value?.release()
+            backgroundPlayer.value = null
+        }
+    }
+
+    LaunchedEffect(question?.id) {
+        if (question != null) {
+            playArenaEffect(R.raw.arena_start)
+        }
+    }
+
+    LaunchedEffect(reveal) {
+        if (reveal) {
+            playArenaEffect(R.raw.arena_correct)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            painter = painterResource(R.drawable.arena_stage),
+            contentDescription = "SongAI Arena yarışma sahnesi",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop
+        )
+        Box(Modifier.fillMaxSize().background(Color(0x66030A18)))
+
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+    if (bridgeConnected) "● TIKTOK BAĞLI" else "● TIKTOK BEKLENİYOR",
+    color = if (bridgeConnected) Green else Red,
+    fontWeight = FontWeight.Bold,
+    fontSize = 11.sp
+)
+                Text("SongAI ARENA", color = Gold, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                IconButton(onClick = onExit) {
+                    Icon(Icons.Default.Close, null, tint = Color.White)
+                }
+            }
+
+            Text("GÜNÜN SORUSU", color = Gold, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+
+                        Text(
+                announcement,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+                    .background(Color(0xFF651629), RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            )
+            val questionText = question?.question
+                ?: "Yönetim panelinden yarışmayı başlatın"
+val questionFontSize = when {
+    questionText.length > 150 -> 16.sp
+    questionText.length > 110 -> 18.sp
+    questionText.length > 75 -> 20.sp
+    questionText.length > 45 -> 22.sp
+    else -> 26.sp
+}
+
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(220.dp)
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    questionText,
+                    modifier = Modifier.offset(y = (-100).dp),
+                    color = Color.White,
+                    fontSize = questionFontSize,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 4,
+                    softWrap = true,
+                    
+                    textAlign = TextAlign.Center,
+                    lineHeight = questionFontSize * 1.25f
+                )
+            }
+if (reveal) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0xFF102B25), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "DOĞRU CEVAP: ${question?.answer ?: "—"}",
+            color = Green,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center
+        )
+
+        if (winner != null) {
+            Text(
+                "🏆 KAZANAN: $winner",
+                color = Gold,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+} else if (!bridgeConnected && bridgeError != null) {
+    Text(
+        "TikTok bağlantısı: $bridgeError",
+        color = Red,
+        fontSize = 11.sp,
+        textAlign = TextAlign.Center
+    )
+}
+            Box(
+                Modifier.size(154.dp)
+                    .background(Color(0xFF030A18), RoundedCornerShape(100.dp))
+                    .border(5.dp, if (seconds <= 10) Red else Cyan, RoundedCornerShape(100.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(seconds.toString(), color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Black)
+                    Text("SANİYE", color = Gold, fontWeight = FontWeight.Bold)
+                }
+            }
+            
+
+            Spacer(Modifier.height(12.dp))
+
+
+            
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onPause, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.Pause, null)
+                    Text("Duraklat")
+                }
+                Button(
+                    onClick = onReveal,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Green)
+                ) {
+                    Text("Cevabı göster")
+                }
+                Button(
+                    onClick = onNext,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Gold)
+                ) {
+                    Text("Sonraki")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BankScreen(
+    items: List<QuizQuestion>,
+    onBack: () -> Unit,
+    onAdd: (String, String, String, String) -> Unit,
+    onUpdate: (QuizQuestion) -> Unit,
+    onDeleteMany: (Set<Long>) -> Unit,
+    onImport: () -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    var editing by remember { mutableStateOf<QuizQuestion?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+    var showDelete by remember { mutableStateOf(false) }
+
+    val filtered = items.filter {
+        search.isBlank() ||
+            it.question.contains(search, true) ||
+            it.answer.contains(search, true) ||
+            it.category.contains(search, true)
+    }
+
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, null, tint = Gold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("SORU BANKASI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                Text("${items.size} kayıt • ${selected.size} seçili", color = Gold, fontSize = 12.sp)
+            }
+            IconButton(onClick = onImport) {
+                Icon(Icons.Default.UploadFile, null, tint = Cyan)
+            }
+        }
+
+        OutlinedButton(
+            onClick = { showAdd = true },
+            modifier = Modifier.fillMaxWidth().height(46.dp)
+        ) {
+            Icon(Icons.Default.Add, null)
+            Spacer(Modifier.width(8.dp))
+            Text("YENİ SORU EKLE", fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Default.ExpandMore, null)
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Text("SORU LİSTESİ", color = Gold, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Soru, cevap veya kategori ara...") },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            singleLine = true
+        )
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    selected = if (filtered.isNotEmpty() && filtered.all { it.id in selected }) {
+                        selected - filtered.map { it.id }.toSet()
+                    } else {
+                        selected + filtered.map { it.id }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Tümünü seç")
+            }
+
+            Button(
+                onClick = { showDelete = true },
+                enabled = selected.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = Red)
+            ) {
+                Icon(Icons.Default.Delete, null)
+                Text("Sil (${selected.size})")
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth()
+                .background(Color(0xFF16294A), RoundedCornerShape(6.dp))
+                .padding(8.dp)
+        ) {
+            Text("Seç", color = Gold, modifier = Modifier.width(42.dp), fontSize = 11.sp)
+            Text("Kategori / Soru / Cevap", color = Gold, modifier = Modifier.weight(1f), fontSize = 11.sp)
+            Text("İşlem", color = Gold, fontSize = 11.sp)
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            items(filtered, key = { it.id }) { item ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(Panel, RoundedCornerShape(8.dp))
+                        .border(
+                            1.dp,
+                            if (item.id in selected) Cyan else Color(0xFF263957),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .padding(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = item.id in selected,
+                        onCheckedChange = { checked ->
+                            selected = if (checked) selected + item.id else selected - item.id
+                        }
+                    )
+
+                    Column(Modifier.weight(1f).padding(5.dp)) {
+                        Text("${item.category} • ${item.difficulty}", color = Cyan, fontSize = 11.sp)
+                        Text(item.question, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Cevap: ${item.answer}", color = Gold, fontSize = 12.sp)
+                    }
+
+                    IconButton(onClick = { editing = item }) {
+                        Icon(Icons.Default.Edit, null, tint = Cyan)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAdd) {
+        var category by remember { mutableStateOf("Genel Kültür") }
+        var difficulty by remember { mutableStateOf("Orta") }
+        var question by remember { mutableStateOf("") }
+        var answer by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            title = { Text("Yeni soru ekle") },
+            text = {
+                Column {
+                    Field("Kategori", category) { category = it }
+                    Field("Zorluk", difficulty) { difficulty = it }
+                    Field("Soru", question) { question = it }
+                    Field("Doğru cevap", answer) { answer = it }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (question.isNotBlank() && answer.isNotBlank()) {
+                        onAdd(category, difficulty, question, answer)
+                        showAdd = false
+                    }
+                }) {
+                    Text("Kaydet", color = Green)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAdd = false }) {
+                    Text("İptal")
+                }
+            }
+        )
+    }
+
+    editing?.let { item ->
+        var category by remember(item.id) { mutableStateOf(item.category) }
+        var difficulty by remember(item.id) { mutableStateOf(item.difficulty) }
+        var question by remember(item.id) { mutableStateOf(item.question) }
+        var answer by remember(item.id) { mutableStateOf(item.answer) }
+
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Soruyu düzenle") },
+            text = {
+                Column {
+                    Field("Kategori", category) { category = it }
+                    Field("Zorluk", difficulty) { difficulty = it }
+                    Field("Soru", question) { question = it }
+                    Field("Doğru cevap", answer) { answer = it }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (question.isNotBlank() && answer.isNotBlank()) {
+                        onUpdate(
+                            item.copy(
+                                category = category,
+                                difficulty = difficulty,
+                                question = question,
+                                answer = answer
+                            )
+                        )
+                        editing = null
+                    }
+                }) {
+                    Text("Kaydet", color = Green)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) {
+                    Text("İptal")
+                }
+            }
+        )
+    }
+
+    if (showDelete) {
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text("Soruları sil?") },
+            text = { Text("${selected.size} soru kalıcı olarak silinecek. Bu işlem geri alınamaz.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteMany(selected)
+                    selected = emptySet()
+                    showDelete = false
+                }) {
+                    Text("Evet, sil", color = Red)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }) {
+                    Text("Vazgeç")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun Field(label: String, value: String, onValue: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Text(label, color = Color.LightGray, fontSize = 12.sp)
+        BasicTextField(
+            value,
+            onValue,
+            Modifier.fillMaxWidth()
+                .background(Color(0xFF061024), RoundedCornerShape(9.dp))
+                .padding(12.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+            decorationBox = { inner ->
+                if (value.isEmpty()) Text(label, color = Color.Gray)
+                inner()
+            }
+        )
+    }
+}
+
+@Composable
+private fun AiScreen(info: String, onBack: () -> Unit, onInfo: (String) -> Unit) {
+    var category by remember { mutableStateOf("Genel Kültür") }
+    var difficulty by remember { mutableStateOf("Orta") }
+    var amount by remember { mutableStateOf("20") }
+
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, null, tint = Gold)
+            }
+            Text("YAPAY ZEKÂ SORU MERKEZİ", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+
+        PanelCard {
+            Text("AI ile soru üretimi", color = Purple, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Kategori, zorluk ve soru sayısını seç. Üretilen sorular onayından sonra bankaya kaydedilecek.",
+                color = Color.LightGray
+            )
+            Field("Kategori", category) { category = it }
+            Field("Zorluk (Kolay / Orta / Zor)", difficulty) { difficulty = it }
+            Field("Soru adedi", amount) { amount = it }
+            ArenaButton(
+                "SORU ÜRETİMİ İÇİN SUNUCUYU HAZIRLA",
+                Purple,
+                {
+                    onInfo(
+                        "AI arayüzü hazır. Gerçek üretim için güvenli bir backend ve sunucu adresi/API yapılandırması gerekiyor. API anahtarı APK içine konulmayacak. Henüz dış API çağrısı yapılmıyor."
+                    )
+                },
+                Icons.Default.AutoAwesome
+            )
+        }
+
+        Text(info, color = Gold, fontSize = 13.sp)
+        Text(
+            "Güvenlik: API anahtarı uygulamaya gömülmez. Sunucu tarafında saklanır.",
+            color = Color.Gray,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    duration: Int,
+    announcement: String,
+    onBack: () -> Unit,
+    onDuration: (Int) -> Unit,
+    onAnnouncement: (String) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.ArrowBack, null, tint = Gold)
+            }
+            Text("YARIŞMA AYARLARI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        }
+
+        PanelCard {
+            Text("Soru süresi", color = Gold, fontWeight = FontWeight.Bold)
+            Text("$duration saniye", color = Color.White, fontSize = 23.sp)
+            Slider(
+                value = duration.toFloat(),
+                onValueChange = { onDuration(it.toInt()) },
+                valueRange = 10f..90f,
+                steps = 15
+            )
+            Text("Yorum duyurusu", color = Gold, fontWeight = FontWeight.Bold)
+            Field("Ekranda gösterilecek metin", announcement, onAnnouncement)
+        }
+
+        PanelCard {
+            Text("Ses sistemi", color = Gold, fontWeight = FontWeight.Bold)
+            Text(
+                "Yarışma sahnesinde özgün atmosfer müziği döngüde çalar. Geri sayım uyarıları ayrıca verilir. Doğru cevapta kısa kutlama tonu çalar.",
+                color = Color.LightGray
+            )
         }
     }
 }

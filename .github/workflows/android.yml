@@ -1,119 +1,51 @@
-name: Android CI
+name: SongAI Arena — Legacy + Termux Bridge
 
 on:
   push:
-    branches: [ main, 'feature/**' ]
-  pull_request:
-    branches: [ main ]
+    branches: ["feature/legacy-songaitv-termux-bridge"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: songai-arena-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Kaynak kodunu al
         uses: actions/checkout@v4
-
-      - name: Set up JDK 17
+      - name: Java 17 kur
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Set up Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: app/src/main/assets/nodejs-project/package.json
-
-      - name: Install Android SDK, NDK and CMake
-        shell: bash
+          java-version: "17"
+      - name: Orijinal sahne ve ses dosyalarini getir
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [ -z "$SDK_ROOT" ]; then
-            echo "Android SDK was not found on the runner."
-            exit 1
-          fi
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
-            "ndk;27.3.13750724" \
-            "cmake;3.22.1"
-
-      - name: Download and verify embedded Node.js 24 Android runtime
-        shell: bash
-        run: |
-          set -euo pipefail
-          ARCHIVE="$RUNNER_TEMP/nodejs-mobile-android-lite.zip"
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-lite-24.22.1-0.zip" \
-            --output "$ARCHIVE"
-          echo "87ac319660b9dbff1c3a878d5dec2e15560a42f04d7660c8ddaf87c24627ac82  $ARCHIVE" | sha256sum --check
-          EXTRACT="$RUNNER_TEMP/node-mobile"
-          mkdir -p "$EXTRACT" app/libnode
-          unzip -q "$ARCHIVE" -d "$EXTRACT"
-          HEADER="$(find "$EXTRACT" -path '*/include/node/node.h' -print -quit)"
-          if [ -z "$HEADER" ]; then
-            echo "Node.js mobile headers were not found in the verified archive."
-            exit 1
-          fi
-          NODE_ROOT="$(dirname "$(dirname "$(dirname "$HEADER")")")"
-          test -f "$NODE_ROOT/bin/arm64-v8a/libnode.so"
-          cp -R "$NODE_ROOT/bin" app/libnode/
-          cp -R "$NODE_ROOT/include" app/libnode/
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            test -s "app/libnode/bin/$abi/libnode.so"
-          done
-
-      - name: Install pinned TikTok LIVE connector
-        working-directory: app/src/main/assets/nodejs-project
-        run: npm install --omit=dev --no-audit --no-fund
-
-      - name: Validate embedded LIVE bridge module
-        working-directory: app/src/main/assets/nodejs-project
-        run: |
-          node --check main.mjs
-          node --input-type=module -e "import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector'; if (!TikTokLiveConnection || !WebcastEvent.CHAT || !ControlEvent.ERROR) process.exit(1); console.log('TikTok LIVE connector exports verified')"
-
-      - name: Set up Gradle
+          mkdir -p app/src/main/res/drawable-nodpi app/src/main/res/raw
+          BASE="https://raw.githubusercontent.com/songaitr/Songaitv/main/app/src/main/res"
+          curl -fsSL "$BASE/drawable-nodpi/arena_stage.webp" -o app/src/main/res/drawable-nodpi/arena_stage.webp
+          curl -fsSL "$BASE/raw/arena_correct.wav" -o app/src/main/res/raw/arena_correct.wav
+          curl -fsSL "$BASE/raw/arena_start.wav" -o app/src/main/res/raw/arena_start.wav
+          curl -fsSL "$BASE/raw/arena_theme.wav" -o app/src/main/res/raw/arena_theme.wav
+          curl -fsSL "$BASE/raw/arena_wrong.wav" -o app/src/main/res/raw/arena_wrong.wav
+          test -s app/src/main/res/drawable-nodpi/arena_stage.webp
+          test -s app/src/main/res/raw/arena_correct.wav
+          test -s app/src/main/res/raw/arena_start.wav
+          test -s app/src/main/res/raw/arena_theme.wav
+          test -s app/src/main/res/raw/arena_wrong.wav
+      - name: Termux bridge JavaScript syntax kontrolu
+        working-directory: termux-bridge
+        run: node --check server.mjs
+      - name: Gradle 8.9 kur
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-
-      - name: Run unit tests (retry transient repository failures)
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3; do
-            if gradle --no-daemon --no-configuration-cache testDebugUnitTest; then
-              exit 0
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Test dependency resolution failed; retrying in $((attempt * 20)) seconds..."
-              sleep $((attempt * 20))
-            fi
-          done
-          exit 1
-
-      - name: Build debug APK with embedded TikTok LIVE runtime
-        run: gradle --no-daemon --no-configuration-cache --stacktrace assembleDebug
-
-      - name: Upload debug APK
+          gradle-version: "8.9"
+      - name: Android APK derle
+        run: gradle assembleDebug --no-daemon
+      - name: APK dosyasini yukle
         uses: actions/upload-artifact@v4
         with:
-          name: SongAI-Arena-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: SongAI-Arena-Legacy-Debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
