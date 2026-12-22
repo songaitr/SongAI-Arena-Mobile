@@ -1,4 +1,4 @@
-name: SongAI Arena — Legacy + Termux Bridge
+name: SongAI Arena — Legacy + Termux Bridge (Update APK)
 
 on:
   push:
@@ -14,11 +14,13 @@ jobs:
     steps:
       - name: Kaynak kodunu al
         uses: actions/checkout@v4
+
       - name: Java 17 kur
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Orijinal sahne ve ses dosyalarini getir
         run: |
           mkdir -p app/src/main/res/drawable-nodpi app/src/main/res/raw
@@ -33,19 +35,43 @@ jobs:
           test -s app/src/main/res/raw/arena_start.wav
           test -s app/src/main/res/raw/arena_theme.wav
           test -s app/src/main/res/raw/arena_wrong.wav
+
       - name: Termux bridge JavaScript syntax kontrolu
         working-directory: termux-bridge
         run: node --check server.mjs
+
+      - name: Release imza anahtarini hazirla
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Kurulu Songaitv APK ile guncelleme yapabilmek icin ayni release keystore gerekli. Yeni depoda ANDROID_KEYSTORE_BASE64 secret tanimli degil."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/songai-release.jks"
+          test -s "$RUNNER_TEMP/songai-release.jks"
+
       - name: Gradle 8.9 kur
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Android APK derle
-        run: gradle assembleDebug --no-daemon
+
+      - name: Ayni paket ve ayni imza ile Release APK derle
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/songai-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          gradle assembleRelease --no-daemon
+
       - name: APK dosyasini yukle
         uses: actions/upload-artifact@v4
         with:
-          name: SongAI-Arena-Legacy-Debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SongAI-Arena-Update-APK
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
