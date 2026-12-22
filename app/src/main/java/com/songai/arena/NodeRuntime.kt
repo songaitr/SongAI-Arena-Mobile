@@ -31,7 +31,8 @@ object NodeRuntime {
 
     fun failureMessage(): String? = failure
 
-    fun ensureStarted(context: Context) = synchronized(startLock) {
+    fun ensureStarted(context: Context) {
+        synchronized(startLock) {
         if (!started.compareAndSet(false, true)) {
             failure?.let { throw IllegalStateException(it) }
             return
@@ -62,6 +63,7 @@ object NodeRuntime {
             val message = "Yerleşik LIVE motoru hazırlanamadı: ${error.message}"
             failure = message
             throw error
+        }
         }
     }
 
