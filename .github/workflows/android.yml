@@ -1,4 +1,4 @@
-name: SongAI Arena — Legacy + Termux Bridge (Update APK)
+name: SongAI Arena — Native TikTok LIVE APK
 
 on:
   push:
@@ -35,10 +35,6 @@ jobs:
           test -s app/src/main/res/raw/arena_start.wav
           test -s app/src/main/res/raw/arena_theme.wav
           test -s app/src/main/res/raw/arena_wrong.wav
-
-      - name: Termux bridge JavaScript syntax kontrolu
-        working-directory: termux-bridge
-        run: node --check server.mjs
 
       - name: SongAI Arena imza anahtarini hazirla
         env:
