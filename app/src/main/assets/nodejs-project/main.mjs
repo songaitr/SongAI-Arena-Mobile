@@ -2,7 +2,7 @@ import http from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
 
-const PORT = 38177;
+const PORT = Number(process.argv[3] || 38177);
 const TOKEN = process.argv[2] || '';
 const clients = new Set();
 let connection = null;
