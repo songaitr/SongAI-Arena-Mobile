@@ -17,6 +17,7 @@ object NodeRuntime {
     @Volatile var bridgePort: Int = 38177
         private set
     private val started = AtomicBoolean(false)
+    private val startLock = Any()
     private val librariesLoaded = AtomicBoolean(false)
     @Volatile private var failure: String? = null
 
@@ -30,7 +31,7 @@ object NodeRuntime {
 
     fun failureMessage(): String? = failure
 
-    fun ensureStarted(context: Context) {
+    fun ensureStarted(context: Context) = synchronized(startLock) {
         if (!started.compareAndSet(false, true)) {
             failure?.let { throw IllegalStateException(it) }
             return
