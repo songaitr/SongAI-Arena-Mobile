@@ -106,15 +106,16 @@ class TikTokLiveClient(
         eventThread = thread(name = "songai-live-events") {
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL("http://127.0.0.1:$PORT/events").openConnection() as HttpURLConnection).apply {
+                val opened = (URL("http://127.0.0.1:$PORT/events").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 0
                     setRequestProperty("Authorization", "Bearer $token")
                 }
-                if (connection.responseCode != 200) throw IllegalStateException("Yorum akışı HTTP ${connection.responseCode}")
-                eventConnection = connection
+                connection = opened
+                if (opened.responseCode != 200) throw IllegalStateException("Yorum akışı HTTP ${opened.responseCode}")
+                eventConnection = opened
                 ready.countDown()
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                opened.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (!closed.get()) {
                         val line = reader.readLine() ?: break
                         if (line.startsWith("data: ")) handleEvent(JSONObject(line.removePrefix("data: ")))
