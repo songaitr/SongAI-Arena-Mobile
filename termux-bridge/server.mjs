@@ -1,6 +1,6 @@
 import http from "node:http";
 import { WebSocketServer } from "ws";
-import { TikTokLiveConnection, WebcastEvent } from "tiktok-live-connector";
+import { TikTokLiveConnection, WebcastEvent, ControlEvent } from "tiktok-live-connector";
 
 const PORT = 8765;
 const HOST = "127.0.0.1";
@@ -112,7 +112,8 @@ server.listen(PORT, HOST, async () => {
         console.log(`DOGRU CEVAP: @${username} — ${correctAnswer}`);
       }
     });
-    live.on(WebcastEvent.DISCONNECTED, () => setLiveStatus(false, "TikTok bağlantısı kesildi"));
+    live.on(ControlEvent.DISCONNECTED, () => setLiveStatus(false, "TikTok bağlantısı kesildi"));
+    live.on(ControlEvent.ERROR, error => setLiveStatus(false, error?.message || "TikTok bağlantı hatası"));
     await live.connect();
     setLiveStatus(true);
   } catch (error) {
