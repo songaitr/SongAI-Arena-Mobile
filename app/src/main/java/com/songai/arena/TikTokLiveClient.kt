@@ -69,7 +69,9 @@ class TikTokLiveClient(
         val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, token)
         thread(name = "songai-node-runtime") {
             try {
-                NodeRuntime.start(args, appContext.filesDir.absolutePath, cache.absolutePath, nodeDir.absolutePath)
+                val exitCode = NodeRuntime.start(args, appContext.filesDir.absolutePath, cache.absolutePath, nodeDir.absolutePath)
+                runtimeStarted.set(false)
+                if (!closed.get()) postStatus("Yerleşik LIVE motoru durdu (kod: $exitCode)")
             } catch (error: Throwable) {
                 runtimeStarted.set(false)
                 postStatus("Yerleşik LIVE motoru başlatılamadı: ${error.message}")
@@ -93,6 +95,7 @@ class TikTokLiveClient(
     }
 
     private fun startEventStream() {
+        eventThread?.takeIf { it.isAlive }?.join(1000)
         if (eventThread?.isAlive == true) return
         eventThread = thread(name = "songai-live-events") {
             try {
