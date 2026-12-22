@@ -81,6 +81,12 @@ jobs:
         working-directory: app/src/main/assets/nodejs-project
         run: npm install --omit=dev --no-audit --no-fund
 
+      - name: Validate embedded LIVE bridge module
+        working-directory: app/src/main/assets/nodejs-project
+        run: |
+          node --check main.mjs
+          node --input-type=module -e "import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector'; if (!TikTokLiveConnection || !WebcastEvent.CHAT || !ControlEvent.ERROR) process.exit(1); console.log('TikTok LIVE connector exports verified')"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
