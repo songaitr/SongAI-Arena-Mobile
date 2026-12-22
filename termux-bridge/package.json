@@ -1,8 +1,0 @@
-{
-  "name": "songai-arena-termux-bridge",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": { "start": "node server.mjs", "check": "node --check server.mjs" },
-  "dependencies": { "tiktok-live-connector": "2.3.0-beta1", "ws": "^8.18.0" }
-}
