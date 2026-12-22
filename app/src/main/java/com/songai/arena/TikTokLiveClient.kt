@@ -52,11 +52,13 @@ class TikTokLiveClient(
 
     fun disconnect() {
         closed.set(true)
-        try { request("/disconnect", "POST", "{}") } catch (_: Exception) { }
         eventConnection?.disconnect()
         eventThread?.interrupt()
         eventConnection = null
-        postStatus("TikTok bağlantısı kapatıldı")
+        thread(name = "songai-live-disconnect") {
+            try { request("/disconnect", "POST", "{}") } catch (_: Exception) { }
+            postStatus("TikTok bağlantısı kapatıldı")
+        }
     }
 
     private fun ensureRuntime() {
