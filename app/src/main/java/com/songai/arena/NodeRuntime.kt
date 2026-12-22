@@ -17,6 +17,7 @@ object NodeRuntime {
     @Volatile var bridgePort: Int = 38177
         private set
     private val started = AtomicBoolean(false)
+    private val librariesLoaded = AtomicBoolean(false)
     @Volatile private var failure: String? = null
 
     @JvmStatic
@@ -45,6 +46,7 @@ object NodeRuntime {
                 runtimePrefs.edit().putInt("assets_version", versionCode).apply()
             }
             bridgePort = 38177 + ((appContext.packageName.hashCode() and 0x7fffffff) % 20000)
+            loadNativeLibraries()
             val cache = appContext.cacheDir
             val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, bridgeToken, bridgePort.toString())
             thread(name = "songai-node-runtime") {
@@ -59,6 +61,18 @@ object NodeRuntime {
             val message = "Yerleşik LIVE motoru hazırlanamadı: ${error.message}"
             failure = message
             throw error
+        }
+    }
+
+    private fun loadNativeLibraries() {
+        if (librariesLoaded.compareAndSet(false, true)) {
+            try {
+                System.loadLibrary("node")
+                System.loadLibrary("songai-node")
+            } catch (error: Throwable) {
+                librariesLoaded.set(false)
+                throw error
+            }
         }
     }
 
