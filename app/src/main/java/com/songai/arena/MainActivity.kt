@@ -64,7 +64,11 @@ data class QuizQuestion(
 )
 
 class QuestionStore(context: android.content.Context) :
-    SQLiteOpenHelper(context, "songai_arena.db", null, 1) {
+    SQLiteOpenHelper(context, "songai_arena.db", null, 2) {
+
+    init {
+        seedBundledQuestionsIfNeeded(context.applicationContext)
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -76,6 +80,8 @@ class QuestionStore(context: android.content.Context) :
                 "answer TEXT NOT NULL," +
                 "used INTEGER NOT NULL DEFAULT 0)"
         )
+
+        db.execSQL("CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
         val samples = listOf(
             arrayOf("Coğrafya", "Kolay", "Türkiye'nin en uzun nehri hangisidir?", "Kızılırmak"),
@@ -96,7 +102,89 @@ class QuestionStore(context: android.content.Context) :
         }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    }
+
+    private fun seedBundledQuestionsIfNeeded(context: android.content.Context) {
+        val db = writableDatabase
+        db.execSQL("CREATE TABLE IF NOT EXISTS app_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        val alreadySeeded = db.rawQuery(
+            "SELECT value FROM app_meta WHERE key=?",
+            arrayOf("bundled_questions_v1")
+        ).use { it.moveToFirst() }
+        if (alreadySeeded) return
+
+        db.beginTransaction()
+        try {
+            var inserted = 0
+            BufferedReader(
+                InputStreamReader(
+                    context.assets.open("SongAI_Arena_1000_Benzersiz_Soru.csv"),
+                    Charsets.UTF_8
+                )
+            ).useLines { lines ->
+                lines.drop(1).forEach { line ->
+                    val fields = parseCsvLine(line)
+                    if (fields.size >= 4) {
+                        val category = fields[1].trim().ifBlank { "Genel Kültür" }
+                        val question = fields[2].trim()
+                        val answer = fields[3].trim()
+                        if (question.isNotBlank() && answer.isNotBlank()) {
+                            val exists = db.rawQuery(
+                                "SELECT 1 FROM questions WHERE question=? LIMIT 1",
+                                arrayOf(question)
+                            ).use { it.moveToFirst() }
+                            if (!exists) {
+                                val values = ContentValues().apply {
+                                    put("category", category)
+                                    put("difficulty", "Orta")
+                                    put("question", question)
+                                    put("answer", answer)
+                                }
+                                db.insert("questions", null, values)
+                                inserted++
+                            }
+                        }
+                    }
+                }
+            }
+            db.execSQL(
+                "INSERT OR REPLACE INTO app_meta(key,value) VALUES(?,?)",
+                arrayOf("bundled_questions_v1", inserted.toString())
+            )
+            db.setTransactionSuccessful()
+        } catch (error: Exception) {
+            android.util.Log.e("SongAI Arena", "Bundled question import failed", error)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun parseCsvLine(line: String): List<String> {
+        val fields = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < line.length) {
+            val char = line[index]
+            when {
+                char == '"' && quoted && index + 1 < line.length && line[index + 1] == '"' -> {
+                    field.append('"')
+                    index++
+                }
+                char == '"' -> quoted = !quoted
+                char == ',' && !quoted -> {
+                    fields.add(field.toString())
+                    field.setLength(0)
+                }
+                else -> field.append(char)
+            }
+            index++
+        }
+        fields.add(field.toString())
+        return fields
+    }
 
     fun all(): List<QuizQuestion> {
         val result = mutableListOf<QuizQuestion>()
@@ -162,25 +250,29 @@ class QuestionStore(context: android.content.Context) :
         resolver.openInputStream(uri)?.use { stream ->
             BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).useLines { lines ->
                 lines.drop(1).forEach { line ->
-                    val parts = line.split(';', ',', '\t')
-                    if (parts.size >= 3 &&
-                        parts[1].isNotBlank() &&
-                        parts[2].isNotBlank()
-                    ) {
-                        add(
-                            parts[0].trim().trim('"').ifBlank { "Genel Kültür" },
-                            "Orta",
-                            parts[1].trim().trim('"'),
-                            parts[2].trim().trim('"')
-                        )
-                        count++
+                    val parts = parseCsvLine(line)
+                    if (parts.size >= 4) {
+                        val category = parts[1].trim().ifBlank { "Genel Kültür" }
+                        val question = parts[2].trim()
+                        val answer = parts[3].trim()
+                        if (question.isNotBlank() && answer.isNotBlank()) {
+                            add(category, "Orta", question, answer)
+                            count++
+                        }
+                    } else if (parts.size >= 3) {
+                        val category = parts[0].trim().trim('"').ifBlank { "Genel Kültür" }
+                        val question = parts[1].trim().trim('"')
+                        val answer = parts[2].trim().trim('"')
+                        if (question.isNotBlank() && answer.isNotBlank()) {
+                            add(category, "Orta", question, answer)
+                            count++
+                        }
                     }
                 }
             }
         }
         return count
-    }
-}
+    }}
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: QuestionStore
