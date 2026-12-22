@@ -1184,7 +1184,7 @@ private fun runTermuxCommand(
     val intent = Intent("com.termux.RUN_COMMAND").apply {
         setClassName("com.termux", "com.termux.app.RunCommandService")
         putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
-        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayListOf("-lc", command))
+        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", command))
         putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
         putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
     }
@@ -1234,7 +1234,7 @@ private fun TikTokConnectScreen(
         }
         PanelCard {
             Text("İlk kurulum – bir kez yap", color = Gold, fontWeight = FontWeight.Bold)
-            Text("1. Termux uygulamasını aç ve aşağıdaki komutu bir kez çalıştır:", color = Color.White)
+            Text("1. Android Ayarları > Uygulamalar > SongAI Arena > İzinler bölümünden “Termux ortamında komut çalıştır” iznini ver. Ardından Termux uygulamasını açıp aşağıdaki komutu bir kez çalıştır:", color = Color.White)
             Text(
                 "mkdir -p ~/.termux && echo 'allow-external-apps=true' >> ~/.termux/termux.properties && termux-reload-settings",
                 color = Cyan,
