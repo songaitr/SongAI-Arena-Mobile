@@ -88,7 +88,7 @@ class TikTokLiveClient(
         eventThread = thread(name = "songai-live-events") {
             var connection: HttpURLConnection? = null
             try {
-                val opened = (URL("http://127.0.0.1:$PORT/events").openConnection() as HttpURLConnection).apply {
+                val opened = (URL("http://127.0.0.1:${NodeRuntime.bridgePort}/events").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 0
                     setRequestProperty("Authorization", "Bearer $token")
@@ -131,7 +131,7 @@ class TikTokLiveClient(
     }
 
     private fun request(path: String, method: String, body: String? = null): JSONObject {
-        val connection = (URL("http://127.0.0.1:$PORT$path").openConnection() as HttpURLConnection).apply {
+        val connection = (URL("http://127.0.0.1:${NodeRuntime.bridgePort}$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10000
             readTimeout = 15000
@@ -167,7 +167,4 @@ class TikTokLiveClient(
         }
     }
 
-    companion object {
-        private const val PORT = 38177
-    }
 }
