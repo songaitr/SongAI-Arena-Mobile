@@ -213,7 +213,6 @@ var tiktokUsername by remember {
 }
 var bridgeStarting by remember { mutableStateOf(false) }
 var bridgeMessage by remember { mutableStateOf("TikTok bağlantısı henüz başlatılmadı.") }
-val scope = rememberCoroutineScope()
 
 var announcement by remember {
     mutableStateOf(
