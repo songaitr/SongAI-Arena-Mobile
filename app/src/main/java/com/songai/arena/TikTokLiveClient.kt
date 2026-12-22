@@ -67,8 +67,12 @@ class TikTokLiveClient(
     private fun ensureRuntime() {
         if (!runtimeStarted.compareAndSet(false, true)) return
         val nodeDir = File(appContext.filesDir, "nodejs-project")
-        if (!File(nodeDir, "main.mjs").exists()) {
+        val versionCode = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionCode
+        val runtimePrefs = appContext.getSharedPreferences("songai_node_runtime", Context.MODE_PRIVATE)
+        if (runtimePrefs.getInt("assets_version", -1) != versionCode || !File(nodeDir, "main.mjs").exists()) {
+            if (nodeDir.exists()) nodeDir.deleteRecursively()
             copyAssetFolder(appContext.assets, "nodejs-project", nodeDir)
+            runtimePrefs.edit().putInt("assets_version", versionCode).apply()
         }
         val cache = appContext.cacheDir
         val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, token)
