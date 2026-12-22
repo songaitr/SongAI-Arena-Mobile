@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.songai.arena"
     compileSdk = 35
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.songai.arena"
