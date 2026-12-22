@@ -445,17 +445,6 @@ bridgeError,
                         tiktokUsername = value
                         preferences.edit().putString("tiktok_username", value).apply()
                     },
-                    onOpenTermux = {
-                        val launch = context.packageManager.getLaunchIntentForPackage("com.termux")
-                        if (launch != null) context.startActivity(launch)
-                        else bridgeMessage = "Termux yüklü değil. Önce Termux uygulamasını kurmalısın."
-                    },
-                    onSetup = {
-                        val setupCommand = "pkg update -y && pkg install -y nodejs-lts git && if [ ! -d \"\$HOME/SongAI-Arena-Mobile/.git\" ]; then git clone --depth 1 --branch feature/legacy-songaitv-termux-bridge https://github.com/songaitr/SongAI-Arena-Mobile.git \"\$HOME/SongAI-Arena-Mobile\"; else cd \"\$HOME/SongAI-Arena-Mobile\" && git fetch origin feature/legacy-songaitv-termux-bridge && git checkout feature/legacy-songaitv-termux-bridge && git pull --ff-only origin feature/legacy-songaitv-termux-bridge; fi && cd \"\$HOME/SongAI-Arena-Mobile/termux-bridge\" && npm install"
-                        if (runTermuxCommand(context, setupCommand, false)) {
-                            bridgeMessage = "Termux kurulumu başlatıldı. İşlem bitince kullanıcı adını girip bağlantıyı başlat."
-                        } else bridgeMessage = "Termux açılamadı. Termux'u kur ve dış uygulama komutlarına izin ver."
-                    },
                     onStart = {
                         val cleanUsername = tiktokUsername.trim().removePrefix("@")
                             .filter { it.isLetterOrDigit() || it == '_' || it == '.' }
@@ -464,17 +453,10 @@ bridgeError,
                         } else {
                             tiktokUsername = cleanUsername
                             preferences.edit().putString("tiktok_username", cleanUsername).apply()
-                            val startCommand = "cd \"\$HOME/SongAI-Arena-Mobile/termux-bridge\" && npm start -- @" + cleanUsername
-                            if (runTermuxCommand(context, startCommand, true)) {
-                                bridgeStarting = true
-                                bridgeMessage = "@" + cleanUsername + " için TikTok LIVE bağlantısı başlatılıyor..."
-                                scope.launch {
-                                    delay(2500)
-                                    bridge.connect()
-                                    bridgeStarting = false
-                                    bridgeMessage = "Köprü başlatıldı. TikTok LIVE bağlantı durumu kontrol ediliyor."
-                                }
-                            } else bridgeMessage = "Termux komutu çalıştırılamadı. Termux ayarlarını kontrol et."
+                            bridgeStarting = true
+                            bridgeError = null
+                            bridgeMessage = "@" + cleanUsername + " için TikTok LIVE bağlantısı başlatılıyor..."
+                            bridge.connect(cleanUsername)
                         }
                     },
                     onStop = {
