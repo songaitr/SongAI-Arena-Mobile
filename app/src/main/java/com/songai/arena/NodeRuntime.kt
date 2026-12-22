@@ -1,15 +1,21 @@
 package com.songai.arena
 
+import android.content.Context
+import android.content.res.AssetManager
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
 /**
- * JNI entry point for the Node.js runtime embedded in this APK.
- * The caller must invoke start() on a background thread; node::Start blocks
- * until the embedded event loop exits.
+ * One Node.js instance per Android app process. The token is shared across
+ * Activity recreation so a newly-created client can reuse the same local
+ * bridge instead of attempting to start a second Node instance.
  */
 object NodeRuntime {
-    init {
-        System.loadLibrary("node")
-        System.loadLibrary("songai-node")
-    }
+    val bridgeToken: String = UUID.randomUUID().toString()
+    private val started = AtomicBoolean(false)
+    @Volatile private var failure: String? = null
 
     @JvmStatic
     external fun start(
@@ -18,4 +24,52 @@ object NodeRuntime {
         temp: String,
         workingDirectory: String
     ): Int
+
+    fun failureMessage(): String? = failure
+
+    fun ensureStarted(context: Context) {
+        if (!started.compareAndSet(false, true)) {
+            failure?.let { throw IllegalStateException(it) }
+            return
+        }
+        val appContext = context.applicationContext
+        try {
+            val nodeDir = File(appContext.filesDir, "nodejs-project")
+            val versionCode = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionCode
+            val runtimePrefs = appContext.getSharedPreferences("songai_node_runtime", Context.MODE_PRIVATE)
+            if (runtimePrefs.getInt("assets_version", -1) != versionCode || !File(nodeDir, "main.mjs").exists()) {
+                if (nodeDir.exists()) nodeDir.deleteRecursively()
+                copyAssetFolder(appContext.assets, "nodejs-project", nodeDir)
+                runtimePrefs.edit().putInt("assets_version", versionCode).apply()
+            }
+            val cache = appContext.cacheDir
+            val args = arrayOf("node", File(nodeDir, "main.mjs").absolutePath, bridgeToken)
+            thread(name = "songai-node-runtime") {
+                try {
+                    val exitCode = start(args, appContext.filesDir.absolutePath, cache.absolutePath, nodeDir.absolutePath)
+                    failure = "Yerleşik LIVE motoru durdu (kod: $exitCode). Uygulamayı yeniden başlatın."
+                } catch (error: Throwable) {
+                    failure = "Yerleşik LIVE motoru başlatılamadı: ${error.message}. Uygulamayı yeniden başlatın."
+                }
+            }
+        } catch (error: Throwable) {
+            val message = "Yerleşik LIVE motoru hazırlanamadı: ${error.message}"
+            failure = message
+            throw error
+        }
+    }
+
+    private fun copyAssetFolder(manager: AssetManager, assetPath: String, destination: File) {
+        destination.mkdirs()
+        val children = manager.list(assetPath) ?: emptyArray()
+        if (children.isEmpty()) {
+            manager.open(assetPath).use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        } else {
+            children.forEach { child ->
+                copyAssetFolder(manager, "$assetPath/$child", File(destination, child))
+            }
+        }
+    }
 }
