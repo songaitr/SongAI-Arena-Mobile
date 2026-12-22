@@ -1,0 +1,10 @@
+{
+  "name": "songai-arena-live-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Embedded TikTok LIVE comment bridge for SongAI Arena",
+  "dependencies": {
+    "tiktok-live-connector": "2.3.0-beta1"
+  }
+}
