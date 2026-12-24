@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class KickLiveManager(
     private val onStatus: (Boolean, String?) -> Unit,
     private val onAuthUrl: (String) -> Unit,
+    private val onChat: (String, String) -> Unit,
     private val onWinner: (String, String, String) -> Unit
 ) {
     private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
@@ -64,6 +65,9 @@ class KickLiveManager(
                         "kick_status" -> {
                             val connected = data.optBoolean("connected")
                             onStatus(connected, data.optString("error").takeIf { it.isNotBlank() && it != "null" })
+                        }
+                        "chat" -> if (data.optString("platform") == "kick") {
+                            onChat(data.optString("username"), data.optString("content"))
                         }
                         "winner" -> if (!winnerSent && data.optString("platform") == "kick") {
                             winnerSent = true
