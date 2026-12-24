@@ -13,8 +13,8 @@ android {
         applicationId = "com.songai.arena.mobile"
         minSdk = 23
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.5.4"
+        versionCode = 14
+        versionName = "1.6.0"
     }
 
     signingConfigs {
@@ -53,6 +53,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.pedroSG94.RootEncoder:library:2.8.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
