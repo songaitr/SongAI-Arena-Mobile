@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
-import { randomBytes, createHash, createVerify } from 'node:crypto';
+import { randomBytes, createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 
 const PORT = Number(process.env.PORT || 10000);
 const MAX_CLIENTS = Number(process.env.MAX_CLIENTS || 20);
@@ -37,9 +37,6 @@ async function getKickPublicKey() {
     const parsed = JSON.parse(responseText);
     publicKey = parsed.public_key || parsed.data?.public_key || parsed.data || publicKey;
   } catch {}
-  if (typeof publicKey !== 'string' || !publicKey.includes('BEGIN PUBLIC KEY')) {
-    throw new Error('Kick public key yanıtı beklenen PEM biçiminde değil');
-  }
   cachedKickPublicKey = publicKey;
   cachedKickPublicKeyAt = Date.now();
   return publicKey;
@@ -49,11 +46,20 @@ async function verifyKickWebhook(headers, rawBody) {
   const timestamp = headers['kick-event-message-timestamp'];
   const signature = headers['kick-event-signature'];
   if (!id || !timestamp || !signature) return false;
-  const publicKeyPem = await getKickPublicKey();
-  const verifier = createVerify('RSA-SHA256');
-  verifier.update(id + '.' + timestamp + '.' + rawBody);
-  verifier.end();
-  return verifier.verify(publicKeyPem, Buffer.from(signature, 'base64'));
+  const keyValue = await getKickPublicKey();
+  let key;
+  if (keyValue && typeof keyValue === 'object' && keyValue.kty === 'RSA') {
+    key = createPublicKey({ key: keyValue, format: 'jwk' });
+  } else {
+    const normalized = String(keyValue).replace(/\\r?\\n/g, '\n').trim();
+    if (normalized.includes('-----BEGIN')) {
+      key = createPublicKey({ key: normalized, format: 'pem' });
+    } else {
+      key = createPublicKey({ key: Buffer.from(normalized, 'base64'), format: 'der', type: 'spki' });
+    }
+  }
+  const signedPayload = Buffer.from(id + '.' + timestamp + '.' + rawBody, 'utf8');
+  return verifySignature('RSA-SHA256', signedPayload, key, Buffer.from(signature, 'base64'));
 }
 async function getKickUser(accessToken) {
   const response = await fetch('https://api.kick.com/public/v1/users', {
