@@ -35,16 +35,24 @@ object ArenaStreamState {
 private class ArenaCanvasSource : VideoSource() {
     @Volatile private var running = false
     private var job: Job? = null
-    private var surface: Surface? = null
+    @Volatile private var surface: Surface? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val renderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun create(width: Int, height: Int, fps: Int, rotation: Int) = true
 
+    @Synchronized
     override fun start(surfaceTexture: SurfaceTexture) {
-        if (running) return
+        // RootEncoder may recreate its input Surface when the app changes lifecycle/state.
+        // Always bind the newest SurfaceTexture, even if the render loop is already active.
         surfaceTexture.setDefaultBufferSize(width, height)
-        surface = Surface(surfaceTexture)
+        val replacement = Surface(surfaceTexture)
+        val previous = surface
+        surface = replacement
+        if (previous != null && previous !== replacement) {
+            try { previous.release() } catch (_: Exception) {}
+        }
+        if (running) return
         running = true
         job = renderScope.launch {
             val interval = (1000L / fps.coerceAtLeast(1)).coerceAtLeast(1L)
