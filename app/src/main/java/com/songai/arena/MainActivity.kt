@@ -359,6 +359,11 @@ val kickBridge = remember {
                 }
             }
         },
+        onChat = { username, content ->
+            mainHandler.post {
+                kickMessage = "Kick yorumu alındı: $username: $content"
+            }
+        },
         onWinner = { username, displayName, answer ->
             mainHandler.post {
                 if (winner == null) {
