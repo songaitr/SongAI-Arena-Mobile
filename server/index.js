@@ -229,7 +229,7 @@ wss.on('connection', socket => {
         state = saved;
         state.socket = socket;
         sessions.set(socket, state);
-        return send(socket, { type: 'kick_status', connected: Boolean(state.kick), username: state.kick?.username || '' });
+        return send(socket, { type: 'kick_status', connected: Boolean(state.kick), waiting: !Boolean(state.kick), username: state.kick?.username || '', userId: state.kick?.userId || '' });
       }
       state.sessionId = sessionId;
       state.socket = socket;
@@ -262,7 +262,9 @@ wss.on('connection', socket => {
     }
     if (data.type === 'kick_disconnect') {
       state.kick = null;
-      return send(socket, { type: 'kick_status', connected: false });
+      if (state.sessionId) kickSessions.delete(state.sessionId);
+      state.sessionId = '';
+      return send(socket, { type: 'kick_status', connected: false, waiting: false });
     }
     if (data.type === 'connect') {
       const username = String(data.username || '').trim().replace(/^@/, '');
