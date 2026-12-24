@@ -373,11 +373,34 @@ val kickBridge = remember {
                     tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
                 }
             }
+        },
+        onStreamConfig = { url, key ->
+            mainHandler.post {
+                val endpoint = url.trimEnd('/') + "/" + key
+                try {
+                    KickStreamService.start(context, endpoint)
+                    kickMessage = "Kick yayın servisi başlatılıyor…"
+                } catch (error: Exception) {
+                    kickError = "Yayın servisi başlatılamadı: " + error.message
+                }
+            }
         }
     )
 }
 
 DisposableEffect(kickBridge) { onDispose { kickBridge.close() } }
+
+LaunchedEffect(page, current?.id, seconds, announcement, reveal, winner) {
+    if (page == "stage") {
+        ArenaStreamState.question = current?.question ?: "SongAİ Arena"
+        ArenaStreamState.category = current?.category ?: "CANLI YARIŞMA"
+        ArenaStreamState.seconds = seconds
+        ArenaStreamState.announcement = announcement
+        ArenaStreamState.winner = winner ?: ""
+        ArenaStreamState.answer = current?.answer ?: ""
+        ArenaStreamState.reveal = reveal
+    }
+}
 
 LaunchedEffect(kickModeActive) {
     val activity = context as? android.app.Activity
@@ -525,7 +548,9 @@ LaunchedEffect(reveal, winner, page) {
                         kickMessage = "Kick hesabı için güvenli yetkilendirme başlatılıyor..."
                         kickBridge.connect()
                     },
+                    onPublish = { kickBridge.requestStreamConfig() },
                     onStop = {
+                        KickStreamService.stop(context)
                         kickModeActive = false
                         kickBridge.disconnect()
                         kickConnected = false
@@ -1348,7 +1373,8 @@ private fun KickConnectScreen(
     message: String,
     onBack: () -> Unit,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onPublish: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -1374,7 +1400,8 @@ private fun KickConnectScreen(
             Text("Bağlan düğmesine bastığında Kick giriş sayfası açılır. İzin verdikten sonra Render sunucusu Kick sohbet yorumlarını alır ve doğru cevabı veren ilk kişiyi yarışma ekranına aktarır.", color = Color.LightGray)
         }
         ArenaButton(if (starting) "KICK YETKİLENDİRMESİ AÇILIYOR..." else "KICK HESABINI BAĞLA", Green, onStart, Icons.Default.Link)
-        ArenaButton("KICK BAĞLANTISINI KES", Red, onStop, Icons.Default.Stop)
+        ArenaButton("KICK’TE YAYINI BAŞLAT", Purple, onPublish, Icons.Default.LiveTv)
+        ArenaButton("KICK YAYININI DURDUR / BAĞLANTIYI KES", Red, onStop, Icons.Default.Stop)
         Text("Not: Kick Developer uygulaması ve sunucu Client ID/Secret yapılandırması tamamlanmış olmalıdır. Bu bağlantı Kick'in resmî OAuth ve webhook API'sini kullanır.", color = Color.Gray, fontSize = 11.sp)
     }
 }
