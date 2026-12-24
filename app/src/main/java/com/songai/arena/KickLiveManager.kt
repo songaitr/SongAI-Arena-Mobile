@@ -1,5 +1,6 @@
 package com.songai.arena
 
+import android.content.Context
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class KickLiveManager(
+    context: Context,
     private val onStatus: (Boolean, String?) -> Unit,
     private val onAuthUrl: (String) -> Unit,
     private val onChat: (String, String) -> Unit,
@@ -31,9 +33,13 @@ class KickLiveManager(
     @Volatile private var winnerSent = false
 
     fun connect() {
-        disconnectInternal(false)
-        sessionId = UUID.randomUUID().toString()
+        if (!stopped.get() && socket != null) return
+        if (sessionId.isBlank()) {
+            sessionId = UUID.randomUUID().toString()
+            prefs.edit().putString("session_id", sessionId).apply()
+        }
         authRequested = true
+        authInFlight = false
         reconnectDelay = 2L
         stopped.set(false)
         onStatus(false, "Kick sunucusuna bağlanılıyor…")
@@ -48,10 +54,6 @@ class KickLiveManager(
                 if (stopped.get()) { webSocket.close(1000, "Stopped"); return }
                 reconnectDelay = 2L
                 webSocket.send(JSONObject().put("type", "kick_resume").put("sessionId", sessionId).toString())
-                if (authRequested) {
-                    webSocket.send(JSONObject().put("type", "kick_auth_start").toString())
-                    authRequested = false
-                }
                 if (answer.isNotBlank()) {
                     webSocket.send(JSONObject().put("type", "set_answer").put("questionId", questionId).put("answer", answer).toString())
                 }
@@ -69,6 +71,13 @@ class KickLiveManager(
                         }
                         "kick_status" -> {
                             val connected = data.optBoolean("connected")
+                            if (connected) {
+                                authRequested = false
+                                authInFlight = false
+                            } else if (data.optBoolean("waiting") && authRequested && !authInFlight) {
+                                authInFlight = true
+                                webSocket.send(JSONObject().put("type", "kick_auth_start").toString())
+                            }
                             onStatus(connected, data.optString("error").takeIf { it.isNotBlank() && it != "null" })
                         }
                         "chat" -> if (data.optString("platform") == "kick") {
@@ -116,27 +125,31 @@ class KickLiveManager(
         if (questionId != id) winnerSent = false
         questionId = id
         answer = correctAnswer.trim()
+        prefs.edit().putString("question_id", questionId).putString("answer", answer).apply()
         socket?.send(JSONObject().put("type", "set_answer").put("questionId", id).put("answer", answer).toString())
     }
 
-    private fun disconnectInternal(notify: Boolean) {
+    private fun disconnectInternal(notify: Boolean, tellServer: Boolean) {
         stopped.set(true)
         try {
-            socket?.send(JSONObject().put("type", "kick_disconnect").toString())
-            socket?.close(1000, "User disconnected")
+            if (tellServer) socket?.send(JSONObject().put("type", "kick_disconnect").toString())
+            socket?.close(1000, if (tellServer) "User disconnected" else "Activity stopped; resume session")
         } catch (_: Exception) {}
         socket = null
         if (notify) onStatus(false, "Kick bağlantısı durduruldu.")
     }
 
     fun disconnect() {
-        disconnectInternal(true)
+        disconnectInternal(true, true)
         sessionId = ""
         authRequested = false
+        authInFlight = false
+        prefs.edit().remove("session_id").remove("question_id").remove("answer").apply()
     }
 
     fun close() {
-        disconnect()
+        // Activity disposal/background lifecycle must not revoke the Kick session.
+        disconnectInternal(false, false)
         scheduler.shutdownNow()
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
