@@ -772,6 +772,7 @@ bridgeError: String?,
     onReveal: () -> Unit
 ) {
     val context = LocalContext.current
+    val landscape = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
     val backgroundPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
     val effectPlayer = remember { mutableStateOf<MediaPlayer?>(null) }
@@ -891,7 +892,7 @@ bridgeError: String?,
         Box(Modifier.fillMaxSize().background(Color(0x66030A18)))
 
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(horizontal = if (landscape) 24.dp else 16.dp, vertical = if (landscape) 4.dp else 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -906,7 +907,7 @@ bridgeError: String?,
     fontWeight = FontWeight.Bold,
     fontSize = 11.sp
 )
-                Text("SongAI ARENA", color = Gold, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text("SongAI ARENA", color = Gold, fontWeight = FontWeight.ExtraBold, fontSize = if (landscape) 14.sp else 17.sp)
                 IconButton(onClick = onExit) {
                     Icon(Icons.Default.Close, null, tint = Color.White)
                 }
@@ -918,7 +919,7 @@ bridgeError: String?,
                 announcement,
                 color = Color.White,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 18.sp,
+                fontSize = if (landscape) 14.sp else 18.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
                     .background(Color(0xFF651629), RoundedCornerShape(16.dp))
@@ -936,13 +937,13 @@ val questionFontSize = when {
 
             Box(
                 Modifier.fillMaxWidth()
-                    .height(220.dp)
-                    .padding(horizontal = 28.dp),
+                    .height(if (landscape) 76.dp else 220.dp)
+                    .padding(horizontal = if (landscape) 12.dp else 28.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     questionText,
-                    modifier = Modifier.offset(y = (-100).dp),
+                    modifier = Modifier.offset(y = if (landscape) 0.dp else (-100).dp),
                     color = Color.White,
                     fontSize = questionFontSize,
                     fontWeight = FontWeight.Bold,
@@ -987,19 +988,19 @@ if (reveal) {
     )
 }
             Box(
-                Modifier.size(154.dp)
+                Modifier.size(if (landscape) 104.dp else 154.dp)
                     .background(Color(0xFF030A18), RoundedCornerShape(100.dp))
                     .border(5.dp, if (seconds <= 10) Red else Cyan, RoundedCornerShape(100.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(seconds.toString(), color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Black)
+                    Text(seconds.toString(), color = Color.White, fontSize = if (landscape) 38.sp else 54.sp, fontWeight = FontWeight.Black)
                     Text("SANİYE", color = Gold, fontWeight = FontWeight.Bold)
                 }
             }
             
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(if (landscape) 2.dp else 12.dp))
 
 
             
