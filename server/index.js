@@ -42,7 +42,7 @@ async function getKickPublicKey() {
     publicKey = publicKey.data.public_key || publicKey.data.publicKey || publicKey.data;
   }
   if (typeof publicKey === 'string') {
-    publicKey = publicKey.trim().replace(/\\\\r?\\\\n/g, '\\n');
+    publicKey = publicKey.trim().replace(/\\r?\\n/g, '\n');
   }
   if (!publicKey || (typeof publicKey !== 'string' && typeof publicKey !== 'object')) {
     throw new Error('Kick public key yanıtında kullanılabilir anahtar bulunamadı');
@@ -61,7 +61,7 @@ async function verifyKickWebhook(headers, rawBody) {
   if (keyValue && typeof keyValue === 'object' && keyValue.kty === 'RSA') {
     key = createPublicKey({ key: keyValue, format: 'jwk' });
   } else {
-    const normalized = String(keyValue).trim().replace(/\\\\r?\\\\n/g, '\\n');
+    const normalized = String(keyValue).trim().replace(/\\r?\\n/g, '\n');
     if (normalized.includes('-----BEGIN')) {
       key = createPublicKey({ key: normalized, format: 'pem' });
     } else {
@@ -153,6 +153,7 @@ const server = createServer(async (req, res) => {
       const user = await getKickUser(token.access_token);
       await subscribeKickChat(token.access_token, user.user_id);
       pending.session.kick = { userId: String(user.user_id), username: user.name || user.username || '', accessToken: token.access_token, refreshToken: token.refresh_token || '', expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000 };
+      console.log('Kick OAuth account linked:', JSON.stringify({ userId: String(user.user_id), username: pending.session.kick.username, sessionId: pending.sessionId || '' }));
       if (pending.sessionId) kickSessions.set(pending.sessionId, pending.session);
       if (pending.socket && pending.socket.readyState === WebSocket.OPEN) {
         send(pending.socket, { type: 'kick_status', connected: true, username: pending.session.kick.username, userId: String(user.user_id) });
@@ -189,7 +190,14 @@ const server = createServer(async (req, res) => {
         }
         console.log('Kick chat webhook received:', JSON.stringify({
           broadcasterId, sender: sender.username || '', content,
-          matchedSessions: matched, activeKickSessions: kickSessions.size
+          matchedSessions: matched, activeKickSessions: kickSessions.size,
+          sessionDiagnostics: [...kickSessions.entries()].map(([sessionId, state]) => ({
+            sessionId,
+            kickUserId: String(state.kick?.userId || ''),
+            socketOpen: state.socket?.readyState === WebSocket.OPEN,
+            hasExpectedAnswer: Boolean(state.expectedAnswer),
+            questionId: state.questionId || ''
+          }))
         }));
       }
       res.writeHead(200); return res.end('ok');
