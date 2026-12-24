@@ -2,6 +2,7 @@
 package com.songai.arena
 
 import android.content.ContentValues
+import android.content.pm.ActivityInfo
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.media.AudioManager
@@ -371,6 +372,22 @@ val kickBridge = remember {
 }
 
 DisposableEffect(kickBridge) { onDispose { kickBridge.close() } }
+
+LaunchedEffect(kickConnected) {
+    val activity = context as? android.app.Activity
+    activity?.requestedOrientation = if (kickConnected) {
+        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+}
+
+DisposableEffect(Unit) {
+    onDispose {
+        (context as? android.app.Activity)?.requestedOrientation =
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+}
 
 val bridge = remember {
     TikTokLiveManager(
