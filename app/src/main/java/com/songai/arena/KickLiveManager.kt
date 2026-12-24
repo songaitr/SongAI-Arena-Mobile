@@ -21,15 +21,17 @@ class KickLiveManager(
     private val onWinner: (String, String, String) -> Unit,
     private val onStreamConfig: (String, String) -> Unit
 ) {
+    private val prefs = context.applicationContext.getSharedPreferences("songai_kick_session", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val stopped = AtomicBoolean(true)
     @Volatile private var socket: WebSocket? = null
-    @Volatile private var sessionId = ""
+    @Volatile private var sessionId = prefs.getString("session_id", "") ?: ""
     @Volatile private var authRequested = false
+    @Volatile private var authInFlight = false
     @Volatile private var reconnectDelay = 2L
-    @Volatile private var questionId = ""
-    @Volatile private var answer = ""
+    @Volatile private var questionId = prefs.getString("question_id", "") ?: ""
+    @Volatile private var answer = prefs.getString("answer", "") ?: ""
     @Volatile private var winnerSent = false
 
     fun connect() {
