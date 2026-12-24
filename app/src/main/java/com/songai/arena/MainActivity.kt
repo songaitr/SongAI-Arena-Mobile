@@ -307,6 +307,7 @@ var tiktokUsername by remember {
 var bridgeStarting by remember { mutableStateOf(false) }
 var bridgeMessage by remember { mutableStateOf("TikTok bağlantısı henüz başlatılmadı.") }
 var kickConnected by remember { mutableStateOf(false) }
+var kickModeActive by remember { mutableStateOf(false) }
 var kickStarting by remember { mutableStateOf(false) }
 var kickMessage by remember { mutableStateOf("Kick bağlantısı henüz başlatılmadı.") }
 var kickError by remember { mutableStateOf<String?>(null) }
@@ -373,12 +374,12 @@ val kickBridge = remember {
 
 DisposableEffect(kickBridge) { onDispose { kickBridge.close() } }
 
-LaunchedEffect(kickConnected) {
+LaunchedEffect(kickModeActive) {
     val activity = context as? android.app.Activity
-    activity?.requestedOrientation = if (kickConnected) {
+    activity?.requestedOrientation = if (kickModeActive) {
         ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
     } else {
-        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
     }
 }
 
@@ -513,12 +514,14 @@ LaunchedEffect(reveal, winner, page) {
                     message = kickMessage,
                     onBack = { page = "home" },
                     onStart = {
+                        kickModeActive = true
                         kickStarting = true
                         kickError = null
                         kickMessage = "Kick hesabı için güvenli yetkilendirme başlatılıyor..."
                         kickBridge.connect()
                     },
                     onStop = {
+                        kickModeActive = false
                         kickBridge.disconnect()
                         kickConnected = false
                         kickStarting = false
