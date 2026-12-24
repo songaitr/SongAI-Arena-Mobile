@@ -309,7 +309,7 @@ wss.on('connection', socket => {
   });
   socket.on('close', async () => {
     sessions.delete(socket);
-    if (state.sessionId) state.socket = null;
+    if (state.sessionId && state.socket === socket) state.socket = null;
     // OAuth state must survive while Android opens the external Kick browser.
     // Do not delete pending Kick authorizations when the app WebSocket pauses.
     for (const [key, pending] of kickOAuthStates) {
