@@ -23,10 +23,26 @@ function send(socket, payload) {
 function html(message) {
   return '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SongAİ Arena</title><body style="font:16px sans-serif;background:#071329;color:white;padding:32px;text-align:center"><h2>SongAİ Arena</h2><p>' + message + '</p><p>Bu sayfayı kapatıp uygulamaya dönebilirsin.</p></body>';
 }
+let cachedKickPublicKey = null;
+let cachedKickPublicKeyAt = 0;
 async function getKickPublicKey() {
-  const response = await fetch('https://api.kick.com/public/v1/public-key');
-  if (!response.ok) throw new Error('Kick public key alınamadı');
-  return response.text();
+  if (cachedKickPublicKey && Date.now() - cachedKickPublicKeyAt < 5 * 60 * 1000) return cachedKickPublicKey;
+  const response = await fetch('https://api.kick.com/public/v1/public-key', {
+    headers: { Accept: 'application/json' }
+  });
+  const responseText = await response.text();
+  if (!response.ok) throw new Error('Kick public key alınamadı (HTTP ' + response.status + ')');
+  let publicKey = responseText.trim();
+  try {
+    const parsed = JSON.parse(responseText);
+    publicKey = parsed.public_key || parsed.data?.public_key || parsed.data || publicKey;
+  } catch {}
+  if (typeof publicKey !== 'string' || !publicKey.includes('BEGIN PUBLIC KEY')) {
+    throw new Error('Kick public key yanıtı beklenen PEM biçiminde değil');
+  }
+  cachedKickPublicKey = publicKey;
+  cachedKickPublicKeyAt = Date.now();
+  return publicKey;
 }
 async function verifyKickWebhook(headers, rawBody) {
   const id = headers['kick-event-message-id'];
