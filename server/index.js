@@ -82,7 +82,10 @@ const server = createServer(async (req, res) => {
     const stateKey = url.searchParams.get('state') || '';
     const code = url.searchParams.get('code') || '';
     const pending = kickOAuthStates.get(stateKey);
-    if (!pending) { res.writeHead(400); return res.end(html('Yetkilendirme oturumu bulunamadı. Uygulamadan tekrar deneyin.')); }
+    if (!pending || (pending.expiresAt && pending.expiresAt < Date.now())) {
+      kickOAuthStates.delete(stateKey);
+      res.writeHead(400); return res.end(html('Yetkilendirme oturumu zaman aşımına uğradı. SongAİ Arena uygulamasına dönüp tekrar bağlanın.'));
+    }
     kickOAuthStates.delete(stateKey);
     try {
       if (url.searchParams.get('error')) throw new Error('Kick yetkilendirmesi iptal edildi.');
@@ -99,10 +102,14 @@ const server = createServer(async (req, res) => {
       const user = await getKickUser(token.access_token);
       await subscribeKickChat(token.access_token, user.user_id);
       pending.session.kick = { userId: String(user.user_id), username: user.name || user.username || '', accessToken: token.access_token, refreshToken: token.refresh_token || '', expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000 };
-      send(pending.socket, { type: 'kick_status', connected: true, username: pending.session.kick.username, userId: String(user.user_id) });
+      if (pending.socket && pending.socket.readyState === WebSocket.OPEN) {
+        send(pending.socket, { type: 'kick_status', connected: true, username: pending.session.kick.username, userId: String(user.user_id) });
+      }
       res.writeHead(200); return res.end(html('Kick hesabın SongAİ Arena’ya bağlandı. Artık uygulamaya dönebilirsin.'));
     } catch (error) {
-      send(pending.socket, { type: 'kick_status', connected: false, error: String(error.message || error) });
+      if (pending.socket && pending.socket.readyState === WebSocket.OPEN) {
+        send(pending.socket, { type: 'kick_status', connected: false, error: String(error.message || error) });
+      }
       res.writeHead(400); return res.end(html('Kick bağlantısı tamamlanamadı: ' + String(error.message || error)));
     }
   }
@@ -203,7 +210,14 @@ wss.on('connection', socket => {
   });
   socket.on('close', async () => {
     sessions.delete(socket);
-    for (const [key, pending] of kickOAuthStates) if (pending.socket === socket) kickOAuthStates.delete(key);
+    // OAuth state must survive while Android opens the external Kick browser.
+    // Do not delete pending Kick authorizations when the app WebSocket pauses.
+    for (const [key, pending] of kickOAuthStates) {
+      if (pending.socket === socket) {
+        pending.socket = null;
+        pending.expiresAt = Date.now() + 10 * 60 * 1000;
+      }
+    }
     if (state.connection) { try { await state.connection.disconnect(); } catch {} state.connection = null; }
   });
   socket.on('error', error => console.error('WebSocket error:', error.message));
