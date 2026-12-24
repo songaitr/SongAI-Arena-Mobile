@@ -367,7 +367,8 @@ val kickBridge = remember {
         onWinner = { username, displayName, answer ->
             mainHandler.post {
                 if (winner == null) {
-                    winner = displayName.ifBlank { username }
+                    val kickProfileName = username.ifBlank { displayName }.trim().removePrefix("@")
+                    winner = kickProfileName.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Kick kullanıcısı"
                     reveal = true
                     running = false
                     tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
