@@ -74,6 +74,7 @@ async function subscribeKickChat(accessToken, broadcasterUserId) {
     })
   });
   const json = await response.json().catch(() => ({}));
+  console.log('Kick chat subscription:', JSON.stringify({ status: response.status, ok: response.ok, result: json }));
   if (!response.ok) throw new Error(json.message || json.error || 'Kick sohbet aboneliği oluşturulamadı');
   return json;
 }
@@ -144,9 +145,19 @@ const server = createServer(async (req, res) => {
       const payload = JSON.parse(raw || '{}');
       if (eventType === 'chat.message.sent') {
         const broadcasterId = String(payload.broadcaster?.user_id || payload.broadcaster_user_id || '');
+        const sender = payload.sender || {};
+        const content = String(payload.content || '');
+        let matched = 0;
         for (const state of kickSessions.values()) {
-          if (state.kick?.userId === broadcasterId && state.socket) finishKickAnswer(state.socket, state, payload);
+          if (state.kick?.userId === broadcasterId && state.socket?.readyState === WebSocket.OPEN) {
+            matched++;
+            finishKickAnswer(state.socket, state, payload);
+          }
         }
+        console.log('Kick chat webhook received:', JSON.stringify({
+          broadcasterId, sender: sender.username || '', content,
+          matchedSessions: matched, activeKickSessions: kickSessions.size
+        }));
       }
       res.writeHead(200); return res.end('ok');
     } catch (error) {
