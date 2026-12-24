@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.graphics.Shader
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.view.Surface
 import androidx.core.app.NotificationCompat
 import com.pedro.common.ConnectChecker
@@ -49,7 +50,8 @@ private class ArenaCanvasSource : VideoSource() {
                 try {
                     canvas = surface?.lockCanvas(null)
                     if (canvas != null) drawScene(canvas, width, height)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    android.util.Log.e("SongAI-Kick", "Arena frame render failed", error)
                 } finally {
                     if (canvas != null) try { surface?.unlockCanvasAndPost(canvas) } catch (_: Exception) {}
                 }
@@ -114,6 +116,7 @@ class KickStreamService : Service(), ConnectChecker {
         fun stop(context:android.content.Context){context.startService(Intent(context,KickStreamService::class.java).setAction(ACTION_STOP))}
     }
     private var encoder:GenericStream?=null
+    private var streamWakeLock: PowerManager.WakeLock? = null
     override fun onCreate(){
         super.onCreate()
         val manager=getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -126,14 +129,24 @@ class KickStreamService : Service(), ConnectChecker {
             val endpoint=intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
             try {
                 if(endpoint.isBlank()) throw IllegalArgumentException("Kick yayın adresi boş.")
-                encoder?.release()
+                encoder?.let {
+                    try { it.stopStream() } catch (_: Exception) {}
+                    it.release()
+                }
+                val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+                if (streamWakeLock?.isHeld != true) {
+                    streamWakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SongAIArena:KickStream").apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
+                }
                 val stream=GenericStream(this,this,ArenaCanvasSource(),NoAudioSource())
                 if(!stream.prepareVideo(1280,720,1800000,25,2,0)) throw IllegalStateException("Video kodlayıcı hazırlanamadı.")
                 if(!stream.prepareAudio(44100,true,64000)) throw IllegalStateException("Sessiz ses kanalı hazırlanamadı.")
-                // Keep the GL output producing encoded frames continuously, including while the Activity is backgrounded.
-                stream.getGlInterface().setForceRender(true,25)
                 encoder=stream
                 stream.startStream(endpoint)
+                // GL is initialized by startStream/startSources; enable keep-alive after startup.
+                stream.getGlInterface().setForceRender(true,25)
             } catch(error:Exception) {
                 publish("Kick yayını başlatılamadı: "+(error.message ?: "bilinmeyen hata"))
                 stopSelf()
@@ -150,5 +163,13 @@ class KickStreamService : Service(), ConnectChecker {
     override fun onAuthError(){publish("Kick yayın anahtarı reddedildi.");stopSelf()}
     override fun onAuthSuccess(){publish("Kick yayın anahtarı doğrulandı.")}
     override fun onBind(intent:Intent?):IBinder?=null
-    override fun onDestroy(){try{encoder?.stopStream()}catch(_:Exception){};encoder?.release();encoder=null;publish("Kick yayını kapatıldı.");super.onDestroy()}
+    override fun onDestroy(){
+        try { encoder?.stopStream() } catch (_: Exception) {}
+        encoder?.release()
+        encoder=null
+        try { if (streamWakeLock?.isHeld == true) streamWakeLock?.release() } catch (_: Exception) {}
+        streamWakeLock=null
+        publish("Kick yayını kapatıldı.")
+        super.onDestroy()
+    }
 }
