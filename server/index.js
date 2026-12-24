@@ -35,8 +35,18 @@ async function getKickPublicKey() {
   let publicKey = responseText.trim();
   try {
     const parsed = JSON.parse(responseText);
-    publicKey = parsed.public_key || parsed.data?.public_key || parsed.data || publicKey;
+    publicKey = parsed?.data?.public_key ?? parsed?.public_key ??
+      parsed?.data?.publicKey ?? parsed?.data ?? parsed?.publicKey ?? publicKey;
   } catch {}
+  if (publicKey && typeof publicKey === 'object' && publicKey.data) {
+    publicKey = publicKey.data.public_key || publicKey.data.publicKey || publicKey.data;
+  }
+  if (typeof publicKey === 'string') {
+    publicKey = publicKey.trim().replace(/\\\\r?\\\\n/g, '\\n');
+  }
+  if (!publicKey || (typeof publicKey !== 'string' && typeof publicKey !== 'object')) {
+    throw new Error('Kick public key yanıtında kullanılabilir anahtar bulunamadı');
+  }
   cachedKickPublicKey = publicKey;
   cachedKickPublicKeyAt = Date.now();
   return publicKey;
@@ -51,11 +61,15 @@ async function verifyKickWebhook(headers, rawBody) {
   if (keyValue && typeof keyValue === 'object' && keyValue.kty === 'RSA') {
     key = createPublicKey({ key: keyValue, format: 'jwk' });
   } else {
-    const normalized = String(keyValue).replace(/\\r?\\n/g, '\n').trim();
+    const normalized = String(keyValue).trim().replace(/\\\\r?\\\\n/g, '\\n');
     if (normalized.includes('-----BEGIN')) {
       key = createPublicKey({ key: normalized, format: 'pem' });
     } else {
-      key = createPublicKey({ key: Buffer.from(normalized, 'base64'), format: 'der', type: 'spki' });
+      const decoded = Buffer.from(normalized, 'base64');
+      const decodedText = decoded.toString('utf8').trim();
+      key = decodedText.startsWith('-----BEGIN')
+        ? createPublicKey({ key: decodedText, format: 'pem' })
+        : createPublicKey({ key: decoded, format: 'der', type: 'spki' });
     }
   }
   const signedPayload = Buffer.from(id + '.' + timestamp + '.' + rawBody, 'utf8');
