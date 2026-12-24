@@ -16,7 +16,8 @@ class KickLiveManager(
     private val onStatus: (Boolean, String?) -> Unit,
     private val onAuthUrl: (String) -> Unit,
     private val onChat: (String, String) -> Unit,
-    private val onWinner: (String, String, String) -> Unit
+    private val onWinner: (String, String, String) -> Unit,
+    private val onStreamConfig: (String, String) -> Unit
 ) {
     private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
@@ -62,6 +63,10 @@ class KickLiveManager(
                     val data = JSONObject(text)
                     when (data.optString("type")) {
                         "kick_auth_url" -> onAuthUrl(data.optString("url"))
+                        "kick_stream_config" -> {
+                            if (data.optBoolean("ok")) onStreamConfig(data.optString("url"), data.optString("key"))
+                            else onStatus(false, data.optString("error", "Kick yayın bilgileri alınamadı."))
+                        }
                         "kick_status" -> {
                             val connected = data.optBoolean("connected")
                             onStatus(connected, data.optString("error").takeIf { it.isNotBlank() && it != "null" })
@@ -101,6 +106,10 @@ class KickLiveManager(
         val wait = reconnectDelay
         reconnectDelay = (reconnectDelay * 2).coerceAtMost(30L)
         scheduler.schedule({ if (!stopped.get()) openSocket() }, wait, TimeUnit.SECONDS)
+    }
+
+    fun requestStreamConfig() {
+        socket?.send(JSONObject().put("type", "kick_get_stream_config").toString())
     }
 
     fun setQuestion(id: String, correctAnswer: String) {
