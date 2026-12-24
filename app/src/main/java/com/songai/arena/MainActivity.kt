@@ -340,7 +340,7 @@ var winner by remember { mutableStateOf<String?>(null) }
 val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
 val kickBridge = remember {
-    KickLiveManager(
+    KickLiveManager(context.applicationContext,
         onStatus = { connected, error ->
             mainHandler.post {
                 kickConnected = connected
