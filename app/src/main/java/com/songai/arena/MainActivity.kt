@@ -703,17 +703,18 @@ private fun HomeScreen(
     onAi: () -> Unit,
     onSettings: () -> Unit
 ) {
+    val landscape = LocalContext.current.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     Column(
-        Modifier.fillMaxSize().padding(22.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (landscape) 12.dp else 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(if (landscape) 8.dp else 18.dp)
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(if (landscape) 2.dp else 24.dp))
         Brand()
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(if (landscape) 2.dp else 14.dp))
         PanelCard {
             Text("CANLI YARIŞMA PLATFORMU", color = Cyan, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(if (landscape) 2.dp else 8.dp))
             Text("Sahne hazır. Yarışmayı başlat!", color = Color.White, fontSize = 19.sp)
             Text("Soru bankası: $count soru", color = Gold)
         }
@@ -725,7 +726,7 @@ private fun HomeScreen(
         ArenaButton("SORU BANKASI", Cyan, onBank, Icons.Default.Storage)
         ArenaButton("YAPAY ZEKÂ SORU MERKEZİ", Purple, onAi, Icons.Default.AutoAwesome)
         ArenaButton("AYARLAR", Color(0xFFB8C5D9), onSettings, Icons.Default.Settings)
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(4.dp))
         Text("SONGAI ARENA • CANLI YARIŞMA", color = Color.Gray, fontSize = 11.sp)
     }
 }
