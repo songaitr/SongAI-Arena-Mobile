@@ -400,7 +400,6 @@ LaunchedEffect(current?.id, seconds, announcement, reveal, winner) {
         ArenaStreamState.answer = current?.answer ?: ""
         ArenaStreamState.reveal = reveal
     }
-}
 
 LaunchedEffect(kickModeActive) {
     val activity = context as? android.app.Activity
