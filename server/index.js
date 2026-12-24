@@ -6,6 +6,7 @@ import { randomBytes, createHash, createVerify } from 'node:crypto';
 const PORT = Number(process.env.PORT || 10000);
 const MAX_CLIENTS = Number(process.env.MAX_CLIENTS || 20);
 const sessions = new Map();
+const kickSessions = new Map();
 const kickOAuthStates = new Map();
 const seenKickEvents = new Map();
 const KICK_REDIRECT_URI = process.env.KICK_REDIRECT_URI || 'https://songai-tiktok-bridge.onrender.com/kick/callback';
@@ -102,6 +103,7 @@ const server = createServer(async (req, res) => {
       const user = await getKickUser(token.access_token);
       await subscribeKickChat(token.access_token, user.user_id);
       pending.session.kick = { userId: String(user.user_id), username: user.name || user.username || '', accessToken: token.access_token, refreshToken: token.refresh_token || '', expiresAt: Date.now() + Number(token.expires_in || 3600) * 1000 };
+      if (pending.sessionId) kickSessions.set(pending.sessionId, pending.session);
       if (pending.socket && pending.socket.readyState === WebSocket.OPEN) {
         send(pending.socket, { type: 'kick_status', connected: true, username: pending.session.kick.username, userId: String(user.user_id) });
       }
@@ -126,8 +128,8 @@ const server = createServer(async (req, res) => {
       const payload = JSON.parse(raw || '{}');
       if (eventType === 'chat.message.sent') {
         const broadcasterId = String(payload.broadcaster?.user_id || payload.broadcaster_user_id || '');
-        for (const [socket, state] of sessions) {
-          if (state.kick?.userId === broadcasterId) finishKickAnswer(socket, state, payload);
+        for (const state of kickSessions.values()) {
+          if (state.kick?.userId === broadcasterId && state.socket) finishKickAnswer(state.socket, state, payload);
         }
       }
       res.writeHead(200); return res.end('ok');
@@ -145,18 +147,34 @@ wss.on('connection', socket => {
     send(socket, { type: 'error', message: 'Sunucu şu anda dolu. Daha sonra tekrar deneyin.' });
     socket.close(1013, 'Server busy'); return;
   }
-  const state = { connection: null, username: '', expectedAnswer: '', questionId: '', winner: null, kick: null };
+  let state = { connection: null, username: '', expectedAnswer: '', questionId: '', winner: null, kick: null, socket, sessionId: '' };
   sessions.set(socket, state);
   send(socket, { type: 'status', connected: true, bridge: true });
   socket.on('message', async raw => {
     let data;
     try { data = JSON.parse(raw.toString()); } catch { return send(socket, { type: 'error', message: 'Geçersiz mesaj biçimi.' }); }
+    if (data.type === 'kick_resume') {
+      const sessionId = String(data.sessionId || '');
+      if (!/^[a-f0-9-]{36}$/i.test(sessionId)) return send(socket, { type: 'error', message: 'Geçersiz oturum kimliği.' });
+      const saved = kickSessions.get(sessionId);
+      if (saved) {
+        state = saved;
+        state.socket = socket;
+        sessions.set(socket, state);
+        return send(socket, { type: 'kick_status', connected: Boolean(state.kick), username: state.kick?.username || '' });
+      }
+      state.sessionId = sessionId;
+      state.socket = socket;
+      kickSessions.set(sessionId, state);
+      return send(socket, { type: 'kick_status', connected: false, waiting: true });
+    }
     if (data.type === 'kick_auth_start') {
+      if (!state.sessionId) return send(socket, { type: 'kick_status', connected: false, error: 'Önce Kick oturumu başlatılmalı.' });
       if (!process.env.KICK_CLIENT_ID || !process.env.KICK_CLIENT_SECRET) return send(socket, { type: 'kick_status', connected: false, error: 'Kick Developer Client ID/Secret sunucuda tanımlı değil.' });
       const stateKey = randomBytes(24).toString('hex');
       const verifier = randomBytes(32).toString('base64url');
       const challenge = createHash('sha256').update(verifier).digest('base64url');
-      kickOAuthStates.set(stateKey, { socket, session: state, verifier, createdAt: Date.now() });
+      kickOAuthStates.set(stateKey, { socket, session: state, sessionId: state.sessionId, verifier, createdAt: Date.now(), expiresAt: Date.now() + 10 * 60 * 1000 });
       const params = new URLSearchParams({
         response_type: 'code', client_id: process.env.KICK_CLIENT_ID, redirect_uri: KICK_REDIRECT_URI,
         scope: 'user:read events:subscribe', code_challenge: challenge, code_challenge_method: 'S256', state: stateKey
@@ -210,13 +228,11 @@ wss.on('connection', socket => {
   });
   socket.on('close', async () => {
     sessions.delete(socket);
+    if (state.sessionId) state.socket = null;
     // OAuth state must survive while Android opens the external Kick browser.
     // Do not delete pending Kick authorizations when the app WebSocket pauses.
     for (const [key, pending] of kickOAuthStates) {
-      if (pending.socket === socket) {
-        pending.socket = null;
-        pending.expiresAt = Date.now() + 10 * 60 * 1000;
-      }
+      if (pending.socket === socket) pending.socket = null;
     }
     if (state.connection) { try { await state.connection.disconnect(); } catch {} state.connection = null; }
   });
