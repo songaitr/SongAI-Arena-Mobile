@@ -305,6 +305,10 @@ var tiktokUsername by remember {
 }
 var bridgeStarting by remember { mutableStateOf(false) }
 var bridgeMessage by remember { mutableStateOf("TikTok bağlantısı henüz başlatılmadı.") }
+var kickConnected by remember { mutableStateOf(false) }
+var kickStarting by remember { mutableStateOf(false) }
+var kickMessage by remember { mutableStateOf("Kick bağlantısı henüz başlatılmadı.") }
+var kickError by remember { mutableStateOf<String?>(null) }
 
 var announcement by remember {
     mutableStateOf(
@@ -332,6 +336,41 @@ var bridgeError by remember { mutableStateOf<String?>(null) }
 var winner by remember { mutableStateOf<String?>(null) }
 
 val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+val kickBridge = remember {
+    KickLiveManager(
+        onStatus = { connected, error ->
+            mainHandler.post {
+                kickConnected = connected
+                kickStarting = false
+                kickError = error
+                kickMessage = if (connected) "Kick hesabı bağlandı. Sohbet yorumları izleniyor." else (error ?: "Kick bağlantısı kapalı.")
+            }
+        },
+        onAuthUrl = { url ->
+            mainHandler.post {
+                try {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                } catch (_: Exception) {
+                    kickStarting = false
+                    kickError = "Kick yetkilendirme sayfası açılamadı."
+                }
+            }
+        },
+        onWinner = { username, displayName, answer ->
+            mainHandler.post {
+                if (winner == null) {
+                    winner = displayName.ifBlank { username }
+                    reveal = true
+                    running = false
+                    tone.startTone(ToneGenerator.TONE_PROP_ACK, 600)
+                }
+            }
+        }
+    )
+}
+
+DisposableEffect(kickBridge) { onDispose { kickBridge.close() } }
 
 val bridge = remember {
     TikTokLiveManager(
@@ -370,6 +409,7 @@ LaunchedEffect(page, current?.id) {
             current!!.id.toString(),
             current!!.answer
         )
+        kickBridge.setQuestion(current!!.id.toString(), current!!.answer)
     }
 }
 
@@ -435,6 +475,7 @@ LaunchedEffect(reveal, winner, page) {
                 "home" -> HomeScreen(
                     questions.size,
                     onTikTok = { page = "tiktok" },
+                    onKick = { page = "kick" },
                     onStart = {
                         current = store.random()
                         seconds = duration
@@ -446,6 +487,27 @@ LaunchedEffect(reveal, winner, page) {
                     onBank = { page = "bank" },
                     onAi = { page = "ai" },
                     onSettings = { page = "settings" }
+                )
+
+                "kick" -> KickConnectScreen(
+                    connected = kickConnected,
+                    starting = kickStarting,
+                    error = kickError,
+                    message = kickMessage,
+                    onBack = { page = "home" },
+                    onStart = {
+                        kickStarting = true
+                        kickError = null
+                        kickMessage = "Kick hesabı için güvenli yetkilendirme başlatılıyor..."
+                        kickBridge.connect()
+                    },
+                    onStop = {
+                        kickBridge.disconnect()
+                        kickConnected = false
+                        kickStarting = false
+                        kickError = null
+                        kickMessage = "Kick bağlantısı durduruldu."
+                    }
                 )
 
                 "stage" -> StageScreen(
@@ -614,6 +676,7 @@ private fun ArenaButton(
 private fun HomeScreen(
     count: Int,
     onTikTok: () -> Unit,
+    onKick: () -> Unit,
     onStart: () -> Unit,
     onAdmin: () -> Unit,
     onBank: () -> Unit,
@@ -637,6 +700,7 @@ private fun HomeScreen(
         Spacer(Modifier.height(8.dp))
         ArenaButton("YARIŞMAYI BAŞLAT", Red, onStart, Icons.Default.PlayArrow)
         ArenaButton("TIKTOK BAĞLANTISI", Green, onTikTok, Icons.Default.Link)
+        ArenaButton("KICK BAĞLANTISI", Color(0xFF53D337), onKick, Icons.Default.LiveTv)
         ArenaButton("YÖNETİM PANELİ", Gold, onAdmin, Icons.Default.Dashboard)
         ArenaButton("SORU BANKASI", Cyan, onBank, Icons.Default.Storage)
         ArenaButton("YAPAY ZEKÂ SORU MERKEZİ", Purple, onAi, Icons.Default.AutoAwesome)
@@ -1247,6 +1311,46 @@ private fun AiScreen(info: String, onBack: () -> Unit, onInfo: (String) -> Unit)
     }
 }
 
+
+
+@Composable
+private fun KickConnectScreen(
+    connected: Boolean,
+    starting: Boolean,
+    error: String?,
+    message: String,
+    onBack: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null, tint = Gold) }
+            Text("KICK BAĞLANTISI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        }
+        PanelCard {
+            Text("Kick LIVE hesabın", color = Gold, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Kick hesabını güvenli Kick giriş ekranından bağla. Şifren SongAİ Arena'ya kaydedilmez.", color = Color.LightGray)
+            Text(
+                if (connected) "● KICK LIVE BAĞLI" else if (starting) "● YETKİLENDİRME BEKLENİYOR" else "● KICK LIVE BAĞLI DEĞİL",
+                color = if (connected) Green else if (starting) Gold else Red,
+                fontWeight = FontWeight.Bold
+            )
+            if (!error.isNullOrBlank()) Text("Durum: $error", color = Color.LightGray, fontSize = 12.sp)
+            Text(message, color = Cyan, fontSize = 12.sp)
+        }
+        PanelCard {
+            Text("Nasıl çalışır?", color = Gold, fontWeight = FontWeight.Bold)
+            Text("Bağlan düğmesine bastığında Kick giriş sayfası açılır. İzin verdikten sonra Render sunucusu Kick sohbet yorumlarını alır ve doğru cevabı veren ilk kişiyi yarışma ekranına aktarır.", color = Color.LightGray)
+        }
+        ArenaButton(if (starting) "KICK YETKİLENDİRMESİ AÇILIYOR..." else "KICK HESABINI BAĞLA", Green, onStart, Icons.Default.Link)
+        ArenaButton("KICK BAĞLANTISINI KES", Red, onStop, Icons.Default.Stop)
+        Text("Not: Kick Developer uygulaması ve sunucu Client ID/Secret yapılandırması tamamlanmış olmalıdır. Bu bağlantı Kick'in resmî OAuth ve webhook API'sini kullanır.", color = Color.Gray, fontSize = 11.sp)
+    }
+}
 
 @Composable
 private fun TikTokConnectScreen(
