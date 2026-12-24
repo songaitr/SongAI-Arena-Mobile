@@ -63,6 +63,19 @@ async function getKickUser(accessToken) {
   if (!response.ok || !json.data?.[0]) throw new Error('Kick kullanıcı bilgisi alınamadı');
   return json.data[0];
 }
+async function getKickStreamConfig(accessToken) {
+  const response = await fetch('https://api.kick.com/public/v1/channels', {
+    headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' }
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(json.message || json.error_description || 'Kick yayın bilgileri alınamadı');
+  const channel = json.data?.[0];
+  const stream = channel?.stream || {};
+  const url = stream.url || stream.stream_url || '';
+  const key = stream.key || stream.stream_key || '';
+  if (!url || !key) throw new Error('Kick yayın adresi/anahtarı alınamadı. streamkey:read iznini verip hesabı yeniden bağlayın.');
+  return { url: String(url), key: String(key) };
+}
 async function subscribeKickChat(accessToken, broadcasterUserId) {
   const response = await fetch('https://api.kick.com/public/v1/events/subscriptions', {
     method: 'POST',
@@ -204,9 +217,20 @@ wss.on('connection', socket => {
       kickOAuthStates.set(stateKey, { socket, session: state, sessionId: state.sessionId, verifier, createdAt: Date.now(), expiresAt: Date.now() + 10 * 60 * 1000 });
       const params = new URLSearchParams({
         response_type: 'code', client_id: process.env.KICK_CLIENT_ID, redirect_uri: KICK_REDIRECT_URI,
-        scope: 'user:read events:subscribe', code_challenge: challenge, code_challenge_method: 'S256', state: stateKey
+        scope: 'user:read channel:read streamkey:read events:subscribe', code_challenge: challenge, code_challenge_method: 'S256', state: stateKey
       });
       return send(socket, { type: 'kick_auth_url', url: 'https://id.kick.com/oauth/authorize?' + params.toString() });
+    }
+    if (data.type === 'kick_get_stream_config') {
+      if (!state.kick?.accessToken) return send(socket, { type: 'kick_stream_config', ok: false, error: 'Önce Kick hesabını bağlayın.' });
+      try {
+        const config = await getKickStreamConfig(state.kick.accessToken);
+        state.kick.streamUrl = config.url;
+        state.kick.streamKey = config.key;
+        return send(socket, { type: 'kick_stream_config', ok: true, url: config.url, key: config.key });
+      } catch (error) {
+        return send(socket, { type: 'kick_stream_config', ok: false, error: String(error.message || error) });
+      }
     }
     if (data.type === 'kick_disconnect') {
       state.kick = null;
