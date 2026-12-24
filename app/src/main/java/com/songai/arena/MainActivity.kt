@@ -391,8 +391,7 @@ val kickBridge = remember {
 
 DisposableEffect(kickBridge) { onDispose { kickBridge.close() } }
 
-LaunchedEffect(page, current?.id, seconds, announcement, reveal, winner) {
-    if (page == "stage") {
+LaunchedEffect(current?.id, seconds, announcement, reveal, winner) {
         ArenaStreamState.question = current?.question ?: "SongAİ Arena"
         ArenaStreamState.category = current?.category ?: "CANLI YARIŞMA"
         ArenaStreamState.seconds = seconds
@@ -460,8 +459,8 @@ LaunchedEffect(page, current?.id) {
     }
 }
 
-LaunchedEffect(reveal, winner, page) {
-    if (reveal && page == "stage") {
+LaunchedEffect(reveal, winner) {
+    if (reveal) {
         delay(5000)
         current = store.random()
         seconds = duration
@@ -485,12 +484,11 @@ LaunchedEffect(reveal, winner, page) {
     }
 
     BackHandler(enabled = page != "home") {
-        running = false
         page = "home"
     }
 
-    LaunchedEffect(page, running, seconds) {
-        if (page == "stage" && running && seconds > 0) {
+    LaunchedEffect(running, seconds) {
+        if (running && seconds > 0) {
             delay(1000)
             seconds--
             if (seconds in 1..10) {
