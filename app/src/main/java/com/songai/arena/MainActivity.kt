@@ -448,8 +448,8 @@ DisposableEffect(bridge) {
     }
 }
 
-LaunchedEffect(page, current?.id) {
-    if (page == "stage" && current != null) {
+LaunchedEffect(current?.id) {
+    if (current != null) {
         winner = null
         bridge.setQuestion(
             current!!.id.toString(),
