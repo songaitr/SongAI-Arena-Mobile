@@ -130,6 +130,8 @@ class KickStreamService : Service(), ConnectChecker {
                 val stream=GenericStream(this,this,ArenaCanvasSource(),NoAudioSource())
                 if(!stream.prepareVideo(1280,720,1800000,25,2,0)) throw IllegalStateException("Video kodlayıcı hazırlanamadı.")
                 if(!stream.prepareAudio(44100,true,64000)) throw IllegalStateException("Sessiz ses kanalı hazırlanamadı.")
+                // Keep the GL output producing encoded frames continuously, including while the Activity is backgrounded.
+                stream.getGlInterface().setForceRender(true,25)
                 encoder=stream
                 stream.startStream(endpoint)
             } catch(error:Exception) {
